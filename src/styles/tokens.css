@@ -37,7 +37,7 @@ button{cursor:pointer}
 .btn-primary,.btn-emerald{background:var(--accent-emerald);color:#f7f4eb;border-color:var(--accent-emerald)}
 .btn-primary:hover,.btn-emerald:hover{background:#285c49;color:white}
 .disclaimer-strip{margin:13px 0;padding:9px 13px;border-left:2px solid #a4ad8f;background:rgba(251,250,246,.68);font-size:11px;color:var(--ink-muted)}
-.stepper-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:24px 0 26px;border-top:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle)}
+.stepper-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin:24px 0 26px;border-top:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle)}
 .step-tab{display:flex;align-items:center;gap:10px;padding:13px 12px;border:0;border-right:1px solid var(--border-subtle);border-radius:0;background:transparent;color:var(--ink-muted);font:500 11px var(--sans);text-align:left;transition:.2s}
 .step-tab:last-child{border-right:0}.step-tab:hover{background:rgba(255,255,255,.4);color:var(--ink-charcoal)}
 .step-tab.active{background:var(--accent-emerald);color:#f8f5ed}

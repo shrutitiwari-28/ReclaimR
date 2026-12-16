@@ -18,6 +18,7 @@ interface VerificationResultsProps {
   onEditDetails: () => void;
   onSpeak: () => void;
   onBuildLetter: () => void;
+  onSaveAndTrackCase?: () => void;
 }
 
 function resolveRecipientLabel(
@@ -44,7 +45,8 @@ export function VerificationResults({
   speechLang,
   onEditDetails,
   onSpeak,
-  onBuildLetter
+  onBuildLetter,
+  onSaveAndTrackCase
 }: VerificationResultsProps) {
   const [showRuleBasis, setShowRuleBasis] = useState(false);
   const copy = LOCALES[locale] ?? en;
@@ -317,6 +319,11 @@ export function VerificationResults({
           {copy.vrGenerateLetter}
           <IconArrowRight size={15} />
         </button>
+        {onSaveAndTrackCase && (
+          <button type="button" className="btn" onClick={onSaveAndTrackCase}>
+            {copy.vrSaveAndTrackCase}
+          </button>
+        )}
       </div>
     </section>
   );

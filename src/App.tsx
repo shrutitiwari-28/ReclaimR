@@ -14,16 +14,21 @@ import {
   type LocaleCode
 } from "./engine/complaintLetter.ts";
 import {
+  deleteDisputeCase,
   enqueueExtractionJob,
   getQueuedExtractionJobs,
+  listDisputeCases,
   listDraftClaims,
+  saveDisputeCase,
   saveDraftClaim
 } from "./engine/offlineQueue.ts";
+import { createDisputeCase, type DisputeCase } from "./engine/caseTracker.ts";
 import { LandingView } from "./components/LandingView.tsx";
 import { ClaimWorkspace } from "./components/ClaimWorkspace.tsx";
 import { VerificationResults } from "./components/VerificationResults.tsx";
 import { ComplaintCenter } from "./components/ComplaintCenter.tsx";
 import { EvidenceAndHistory } from "./components/EvidenceAndHistory.tsx";
+import { CaseTrackerView } from "./components/CaseTrackerView.tsx";
 
 const LOCALES: Record<LocaleCode, Record<string, string>> = { en, hi, mr };
 
@@ -35,7 +40,9 @@ const SPEECH_LANG: Record<LocaleCode, string> = {
 
 export function App() {
   const [locale, setLocale] = useState<LocaleCode>("en");
-  const [step, setStep] = useState<"home" | "upload" | "confirm" | "result" | "letter">("home");
+  const [step, setStep] = useState<"home" | "upload" | "confirm" | "result" | "letter" | "tracker">("home");
+  const [trackedCases, setTrackedCases] = useState<DisputeCase[]>([]);
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
   const [level, setLevel] = useState<EscalationLevel>("L1_NODAL");
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== "undefined" ? navigator.onLine : true
@@ -90,6 +97,14 @@ export function App() {
       setDrafts(existingDrafts);
       const jobs = await getQueuedExtractionJobs();
       setQueuedCount(jobs.length);
+      const storedCases = await listDisputeCases<DisputeCase>();
+      const caseList = Object.values(storedCases).sort((a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt)
+      );
+      setTrackedCases(caseList);
+      if (caseList.length > 0) {
+        setSelectedCaseId(caseList[0].caseId);
+      }
     })();
 
     return () => {
@@ -185,6 +200,35 @@ export function App() {
     setNotice(`Saved draft "${id}" to Claim History.`);
   }
 
+  async function handleSaveAndTrackCase() {
+    const newCase = createDisputeCase(claim, evaluation);
+    await saveDisputeCase(newCase.caseId, newCase);
+    const stored = await listDisputeCases<DisputeCase>();
+    const list = Object.values(stored).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    setTrackedCases(list);
+    setSelectedCaseId(newCase.caseId);
+    setStep("tracker");
+    setNotice(`Tracking case "${newCase.title}" in Case Tracker.`);
+  }
+
+  async function handleUpdateTrackedCase(updated: DisputeCase) {
+    await saveDisputeCase(updated.caseId, updated);
+    const stored = await listDisputeCases<DisputeCase>();
+    const list = Object.values(stored).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    setTrackedCases(list);
+    setSelectedCaseId(updated.caseId);
+    setNotice(`Updated case "${updated.title}" (${updated.stage}).`);
+  }
+
+  async function handleDeleteTrackedCase(caseId: string) {
+    await deleteDisputeCase<DisputeCase>(caseId);
+    const stored = await listDisputeCases<DisputeCase>();
+    const list = Object.values(stored).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    setTrackedCases(list);
+    setSelectedCaseId(list[0]?.caseId ?? null);
+    setNotice("Removed case from Case Tracker.");
+  }
+
   function handleEditDraft(id: string, draftClaim: ClaimInput) {
     setClaim({ ...draftClaim });
     setStep("confirm");
@@ -273,7 +317,8 @@ export function App() {
             { key: "upload", num: "1", label: "Upload Evidence" },
             { key: "confirm", num: "2", label: "Confirm Facts" },
             { key: "result", num: "3", label: "TAT Result" },
-            { key: "letter", num: "4", label: "Complaint Letter" }
+            { key: "letter", num: "4", label: "Complaint Letter" },
+            { key: "tracker", num: "5", label: t.ctTabLabel }
           ] as const
         ).map((item) => (
           <button
@@ -329,6 +374,7 @@ export function App() {
           onEditDetails={() => setStep("confirm")}
           onSpeak={speakSummary}
           onBuildLetter={() => setStep("letter")}
+          onSaveAndTrackCase={handleSaveAndTrackCase}
         />
       )}
 
@@ -345,6 +391,21 @@ export function App() {
           onCopyLetter={handleCopyLetter}
           onSaveDraft={handleSaveDraft}
           mailtoUrl={mailtoUrl}
+        />
+      )}
+
+      {step === "tracker" && (
+        <CaseTrackerView
+          cases={trackedCases}
+          selectedCaseId={selectedCaseId}
+          currentClaim={claim}
+          currentEvaluation={evaluation}
+          locale={locale}
+          t={t}
+          onSelectCase={setSelectedCaseId}
+          onTrackCurrentClaim={handleSaveAndTrackCase}
+          onUpdateCase={handleUpdateTrackedCase}
+          onDeleteCase={handleDeleteTrackedCase}
         />
       )}
 
