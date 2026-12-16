@@ -11,18 +11,54 @@ const mime = {
   ".png": "image/png"
 };
 
+const distRoot = path.resolve("dist");
+
 http.createServer((req, res) => {
-  const clean = (req.url || "/").split("?")[0];
-  let fp = path.join("dist", clean === "/" ? "index.html" : clean);
+  const cleanUrl = (req.url || "/").split("?")[0];
+
+  if (cleanUrl === "/health" || cleanUrl === "/api/health") {
+    res.writeHead(200, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer"
+    });
+    res.end(
+      JSON.stringify({
+        status: "ok",
+        service: "reclaimr",
+        runtime: "local-preview",
+        timestamp: new Date().toISOString()
+      })
+    );
+    return;
+  }
+
+  const relativePath = cleanUrl === "/" ? "index.html" : cleanUrl.replace(/^\/+/, "");
+  let fp = path.resolve(distRoot, relativePath);
+
+  if (!fp.startsWith(distRoot + path.sep) && fp !== distRoot) {
+    res.writeHead(400, { "X-Content-Type-Options": "nosniff" });
+    res.end("Bad request");
+    return;
+  }
+
   if (!fs.existsSync(fp) || fs.statSync(fp).isDirectory()) {
-    if (path.extname(clean)) {
-      res.writeHead(404);
+    if (path.extname(relativePath)) {
+      res.writeHead(404, { "X-Content-Type-Options": "nosniff" });
       res.end("Not found");
       return;
     }
-    fp = path.join("dist", "index.html");
+    fp = path.join(distRoot, "index.html");
   }
-  res.writeHead(200, { "Content-Type": mime[path.extname(fp)] || "application/octet-stream" });
+
+  res.writeHead(200, {
+    "Content-Type": mime[path.extname(fp)] || "application/octet-stream",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer"
+  });
   fs.createReadStream(fp).pipe(res);
 }).listen(5173, "127.0.0.1", () => {
   console.log("ReclaimR running at http://127.0.0.1:5173");
