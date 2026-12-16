@@ -648,6 +648,12 @@ button {
   padding: 28px;
   background: linear-gradient(135deg, rgba(239, 236, 227, 0.65), rgba(252, 251, 247, 0.9));
   transition: border-color 0.2s ease, background-color 0.2s ease;
+  overflow: hidden;
+}
+
+.upload-dropzone input[type="file"] {
+  max-width: 100%;
+  width: 100%;
 }
 
 .upload-dropzone:hover {

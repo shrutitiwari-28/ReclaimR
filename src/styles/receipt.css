@@ -174,11 +174,14 @@
   gap: 10px;
   font-size: 0.9rem;
   line-height: 1.55;
+  min-width: 0;
 }
 
 .receipt-rule-item {
   margin: 0;
   color: var(--ink-muted);
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 .receipt-rule-item strong {
@@ -196,7 +199,9 @@
   line-height: 1.6;
   color: var(--ink-muted);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
+  overflow-wrap: anywhere;
 }
 
 /* 03 & 05 · Two-Track Timeline Separation */
@@ -458,15 +463,19 @@
   padding-top: 16px;
   border-top: 2px solid var(--border-strong);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   font-size: 0.8rem;
   color: var(--ink-muted);
+  min-width: 0;
 }
 
 .receipt-provenance-row {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .receipt-provenance-label {
