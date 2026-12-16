@@ -61,5 +61,15 @@
   "vrDrawerOpenLink": "Open Official RBI Notification",
   "vrEditDetails": "Edit Details",
   "vrReadAloudPrefix": "Read Aloud",
-  "vrGenerateLetter": "Generate Complaint Letter"
+  "vrGenerateLetter": "Generate Complaint Letter",
+  "planBtnPrefix": "Plan",
+  "b2bToggleLabel": "B2B Desk",
+  "pricingModalEyebrow": "Transparent & Ethical Pricing",
+  "pricingModalTitle": "Free Forever for Core Rights. Pay Only for Escalation Power.",
+  "pricingActiveBadge": "Active Plan",
+  "pricingActivateDemo": "Activate Demo Tier",
+  "pricingClose": "Close",
+  "b2bBannerTitle": "Consumer Help / B2B Partner Desk Mode",
+  "b2bBannerSubtitle": "Letterhead branding and case prefix automatically apply to generated complaint letters.",
+  "b2bExportCsv": "Export Cases CSV"
 }

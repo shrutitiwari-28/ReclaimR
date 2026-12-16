@@ -1,0 +1,73 @@
+{
+  "currency": "INR",
+  "symbol": "₹",
+  "ethicalPledge": "Core RBI TAT eligibility checks, ₹100/day statutory compensation calculations, and initial bank complaint letters are 100% Free Forever — never paywalled for distressed users.",
+  "hardshipWaiverNote": "Experiencing financial hardship or assisting a vulnerable consumer? Free fee waivers and NGO consumer-aid clinic referrals (National Consumer Helpline 1915 / RBI CMS 14448) are available with zero questions asked.",
+  "plans": [
+    {
+      "id": "FREE",
+      "name": "Free Forever",
+      "badge": "Always Free",
+      "priceInr": 0,
+      "billingLabel": "₹0 forever",
+      "tagline": "Every citizen's right to verify RBI TAT rules and file an initial bank complaint.",
+      "maxActiveDrafts": 2,
+      "highlights": [
+        "Unlimited deterministic RBI TAT eligibility checks",
+        "Exact ₹100/day statutory compensation breakdown",
+        "Single screenshot extraction & manual entry",
+        "Initial bank complaint letter (EN / HI / MR)",
+        "Offline draft storage (up to 2 active drafts)"
+      ]
+    },
+    {
+      "id": "CASE_PASS",
+      "name": "Case Pass",
+      "badge": "One-Time",
+      "priceInr": 99,
+      "billingLabel": "₹99 one-time / dispute",
+      "tagline": "Full escalation firepower for a single stubborn bank dispute until resolved.",
+      "maxActiveDrafts": 5,
+      "highlights": [
+        "Everything in Free Forever",
+        "Multi-document AI evidence analysis",
+        "AI Bank Reply Intelligence & tailored rebuttals",
+        "Principal Nodal Officer & RBI Ombudsman escalation packet",
+        "Offline .ics calendar reminders until case closure"
+      ]
+    },
+    {
+      "id": "PRO",
+      "name": "Pro Consumer",
+      "badge": "Best Value",
+      "priceInr": 249,
+      "annualPriceInr": 999,
+      "billingLabel": "₹249/month or ₹999/year",
+      "tagline": "For frequent digital-payment users, merchants, and families managing multiple claims.",
+      "maxActiveDrafts": null,
+      "highlights": [
+        "Everything in Case Pass",
+        "Unlimited active tracked cases & drafts",
+        "Full AI Dispute Copilot across all disputes",
+        "Priority resolution benchmarks & insights",
+        "Unlimited PDF, calendar, and evidence exports"
+      ]
+    },
+    {
+      "id": "B2B_PARTNER",
+      "name": "Consumer Help / B2B Desk",
+      "badge": "NGO & Legal Aid",
+      "priceInr": 1499,
+      "billingLabel": "Custom / ₹1,499 per seat",
+      "tagline": "Built for consumer-rights NGOs, legal aid clinics, student unions, and grievance counselors.",
+      "maxActiveDrafts": null,
+      "highlights": [
+        "Everything in Pro Consumer",
+        "Multi-client intake mode with counselor attribution",
+        "Organization letterhead & case prefix on complaint drafts",
+        "One-click bulk CSV case export for audits & reporting",
+        "Discounted / waived NGO civic-aid licensing"
+      ]
+    }
+  ]
+}

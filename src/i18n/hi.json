@@ -61,5 +61,15 @@
   "vrDrawerOpenLink": "आधिकारिक RBI अधिसूचना खोलें",
   "vrEditDetails": "विवरण संपादित करें",
   "vrReadAloudPrefix": "जोर से पढ़ें",
-  "vrGenerateLetter": "शिकायत पत्र तैयार करें"
+  "vrGenerateLetter": "शिकायत पत्र तैयार करें",
+  "planBtnPrefix": "प्लान",
+  "b2bToggleLabel": "B2B डेस्क",
+  "pricingModalEyebrow": "पारदर्शी और नैतिक मूल्य निर्धारण",
+  "pricingModalTitle": "मूल अधिकार हमेशा निःशुल्क। केवल एस्केलेशन सुविधाओं के लिए शुल्क।",
+  "pricingActiveBadge": "सक्रिय प्लान",
+  "pricingActivateDemo": "डेमो प्लान सक्रिय करें",
+  "pricingClose": "बंद करें",
+  "b2bBannerTitle": "उपभोक्ता सहायता / B2B पार्टनर डेस्क मोड",
+  "b2bBannerSubtitle": "संगठन का लेटरहेड और केस प्रीफिक्स शिकायत पत्रों में स्वतः जुड़ जाएगा।",
+  "b2bExportCsv": "केस CSV निर्यात करें"
 }

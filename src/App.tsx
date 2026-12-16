@@ -24,6 +24,19 @@ import { ClaimWorkspace } from "./components/ClaimWorkspace.tsx";
 import { VerificationResults } from "./components/VerificationResults.tsx";
 import { ComplaintCenter } from "./components/ComplaintCenter.tsx";
 import { EvidenceAndHistory } from "./components/EvidenceAndHistory.tsx";
+import { PricingModal } from "./components/PricingModal.tsx";
+import { B2BOrganizationBanner } from "./components/B2BOrganizationBanner.tsx";
+import {
+  activateDemoPlan,
+  canAccessFeature,
+  canSaveAdditionalDraft,
+  getActivePlan,
+  getB2BOrgProfile,
+  saveB2BOrgProfile,
+  type B2BOrgProfile,
+  type FeatureKey,
+  type PlanTier
+} from "./engine/entitlements.ts";
 
 const LOCALES: Record<LocaleCode, Record<string, string>> = { en, hi, mr };
 
@@ -49,6 +62,10 @@ export function App() {
   const [extractedFields, setExtractedFields] = useState<Record<string, boolean>>({});
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [statusTone, setStatusTone] = useState<"info" | "warn">("info");
+  const [activePlan, setActivePlan] = useState<PlanTier>(() => getActivePlan());
+  const [pricingOpen, setPricingOpen] = useState<boolean>(false);
+  const [highlightFeature, setHighlightFeature] = useState<FeatureKey | null>(null);
+  const [orgProfile, setOrgProfile] = useState<B2BOrgProfile>(() => getB2BOrgProfile());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [claim, setClaim] = useState<ClaimInput>({
@@ -68,15 +85,17 @@ export function App() {
 
   const t = LOCALES[locale];
   const evaluation = useMemo(() => evaluateClaim(claim), [claim]);
+  const hasB2BBranding = canAccessFeature(activePlan, "B2B_ORG_BRANDING_AND_EXPORT").allowed;
   const letter = useMemo(
     () =>
       buildComplaintLetter({
         locale,
         level,
         claim,
-        evaluation
+        evaluation,
+        orgBranding: hasB2BBranding ? orgProfile : undefined
       }),
-    [locale, level, claim, evaluation]
+    [locale, level, claim, evaluation, hasB2BBranding, orgProfile]
   );
 
   useEffect(() => {
@@ -175,6 +194,16 @@ export function App() {
 
   async function handleSaveDraft() {
     const id = claim.txnId?.trim() || `claim_${Date.now()}`;
+    const isNewDraft = !Object.prototype.hasOwnProperty.call(drafts, id);
+    if (isNewDraft) {
+      const check = canSaveAdditionalDraft(activePlan, Object.keys(drafts).length);
+      if (!check.allowed) {
+        setHighlightFeature("UNLIMITED_CASE_TRACKING");
+        setPricingOpen(true);
+        setNotice(check.reason, "warn");
+        return;
+      }
+    }
     await saveDraftClaim(id, claim);
     const updated = await listDraftClaims<ClaimInput>();
     setDrafts(updated);
@@ -183,6 +212,41 @@ export function App() {
       [id]: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     }));
     setNotice(`Saved draft "${id}" to Claim History.`);
+  }
+
+  function handleSelectPlan(nextPlan: PlanTier) {
+    activateDemoPlan(nextPlan);
+    setActivePlan(nextPlan);
+    setHighlightFeature(null);
+    setPricingOpen(false);
+    setNotice(`Switched active plan to ${nextPlan}.`);
+  }
+
+  function handleToggleB2BMode() {
+    const nextPlan: PlanTier = activePlan === "B2B_PARTNER" ? "FREE" : "B2B_PARTNER";
+    activateDemoPlan(nextPlan);
+    setActivePlan(nextPlan);
+    setNotice(
+      nextPlan === "B2B_PARTNER"
+        ? "Enabled Consumer Help / B2B Partner Desk mode."
+        : "Switched back to Free Forever tier."
+    );
+  }
+
+  function handleChangeEscalationLevel(nextLevel: EscalationLevel) {
+    if (nextLevel === "L2_OMBUDSMAN") {
+      const entitlement = canAccessFeature(activePlan, "OMBUDSMAN_ESCALATION_PACK");
+      if (!entitlement.allowed) {
+        setHighlightFeature("OMBUDSMAN_ESCALATION_PACK");
+        setPricingOpen(true);
+        setNotice(
+          "Level 1 initial bank complaint letters are 100% Free Forever. Activate Case Pass (₹99) or Pro to unlock Level 2 Ombudsman escalation packets.",
+          "warn"
+        );
+        return;
+      }
+    }
+    setLevel(nextLevel);
   }
 
   function handleEditDraft(id: string, draftClaim: ClaimInput) {
@@ -246,6 +310,25 @@ export function App() {
             {isOnline ? "Online" : "Offline"} · Queue {queuedCount}
           </span>
 
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setHighlightFeature(null);
+              setPricingOpen(true);
+            }}
+          >
+            {t.planBtnPrefix}: {activePlan}
+          </button>
+
+          <button
+            type="button"
+            className={`btn ${activePlan === "B2B_PARTNER" ? "btn-emerald" : ""}`}
+            onClick={handleToggleB2BMode}
+          >
+            {t.b2bToggleLabel}
+          </button>
+
           <button type="button" className="btn" onClick={handleSaveDraft}>
             Save Draft
           </button>
@@ -266,6 +349,18 @@ export function App() {
       </header>
 
       <p className="disclaimer-strip no-print">{t.disclaimer}</p>
+
+      {hasB2BBranding && (
+        <B2BOrganizationBanner
+          profile={orgProfile}
+          drafts={drafts}
+          t={t}
+          onChangeProfile={(next) => {
+            const saved = saveB2BOrgProfile(next);
+            setOrgProfile(saved);
+          }}
+        />
+      )}
 
       <nav className="stepper-nav no-print" aria-label="Claim workflow steps">
         {(
@@ -339,7 +434,7 @@ export function App() {
           subject={letter.subject}
           body={letter.body}
           onChangeLocale={setLocale}
-          onChangeLevel={setLevel}
+          onChangeLevel={handleChangeEscalationLevel}
           onEditLetterDetails={() => setStep("confirm")}
           onDownloadPdf={handleDownloadPdf}
           onCopyLetter={handleCopyLetter}
@@ -356,6 +451,15 @@ export function App() {
         drafts={drafts}
         onEditDraft={handleEditDraft}
         onOpenLetterForDraft={handleOpenLetterForDraft}
+      />
+
+      <PricingModal
+        open={pricingOpen}
+        activePlan={activePlan}
+        highlightFeature={highlightFeature}
+        t={t}
+        onSelectPlan={handleSelectPlan}
+        onClose={() => setPricingOpen(false)}
       />
     </div>
   );

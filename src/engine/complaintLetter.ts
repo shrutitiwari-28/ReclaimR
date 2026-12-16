@@ -10,6 +10,28 @@ export interface ComplaintLetterPayload {
   evaluation: ClaimEvaluation;
   customerName?: string;
   accountLast4?: string;
+  orgBranding?: {
+    orgName?: string;
+    counselorName?: string;
+    caseRefPrefix?: string;
+  };
+}
+
+function buildOrgLetterheadPrefix(
+  orgBranding?: ComplaintLetterPayload["orgBranding"],
+  txnId?: string
+): string {
+  if (!orgBranding?.orgName?.trim()) return "";
+  const lines = [`=== ${orgBranding.orgName.trim().toUpperCase()} ===`];
+  const refPrefix = orgBranding.caseRefPrefix?.trim();
+  if (refPrefix) {
+    lines.push(`Desk Case Ref: ${refPrefix}-${txnId && txnId !== "N/A" ? txnId : "DRAFT"}`);
+  }
+  if (orgBranding.counselorName?.trim()) {
+    lines.push(`Assisted by Consumer Counselor: ${orgBranding.counselorName.trim()}`);
+  }
+  lines.push("----------------------------------------");
+  return `${lines.join("\n")}\n\n`;
 }
 
 export function buildComplaintLetter(payload: ComplaintLetterPayload): {
@@ -26,6 +48,7 @@ export function buildComplaintLetter(payload: ComplaintLetterPayload): {
   const bank = claim.bank || "Bank / Payment System Provider";
   const circular = evaluation.circular;
   const customer = payload.customerName || "Account Holder";
+  const orgPrefix = buildOrgLetterheadPrefix(payload.orgBranding, txnId);
   const reversalInfo =
     claim.reversed === "yes"
       ? `Principal reversed on ${claim.reversalDate || "stated date"}`
@@ -57,7 +80,7 @@ ${level === "L2_OMBUDSMAN" ? "बैंक स्तर पर उचित स�
 भवदीय,
 ${customer}`;
 
-    return { subject, body };
+    return { subject, body: `${orgPrefix}${body}` };
   }
 
   if (locale === "mr") {
@@ -86,7 +109,7 @@ ${level === "L2_OMBUDSMAN" ? "बँकेकडे तक्रार करू
 आपला/आपली विश्वासू,
 ${customer}`;
 
-    return { subject, body };
+    return { subject, body: `${orgPrefix}${body}` };
   }
 
   const headerBlock =
@@ -119,5 +142,5 @@ ${level === "L2_OMBUDSMAN" ? "As the bank has not resolved the matter / credited
 Sincerely,
 ${customer}`;
 
-  return { subject, body };
+  return { subject, body: `${orgPrefix}${body}` };
 }
