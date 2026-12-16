@@ -6,6 +6,8 @@ import hi from "../i18n/hi.json" with { type: "json" };
 import mr from "../i18n/mr.json" with { type: "json" };
 import type { ClaimEvaluation, ClaimInput } from "../engine/ruleEngine.ts";
 import type { LocaleCode } from "../engine/complaintLetter.ts";
+import { FAILED_TRANSACTION_RULES } from "../regulatory/datasets/failedTransactionRules.ts";
+import type { FieldProvenance } from "./EvidenceAndHistory.tsx";
 import { IconArrowRight, IconDocument, IconEdit, IconSpeaker } from "./Icons";
 
 const LOCALES: Record<LocaleCode, Record<string, string>> = { en, hi, mr };
@@ -14,7 +16,7 @@ interface VerificationResultsProps {
   claim: ClaimInput;
   evaluation: ClaimEvaluation;
   locale: LocaleCode;
-  extractedFields: Record<string, boolean>;
+  fieldProvenance: Record<string, FieldProvenance>;
   speechLang: string;
   onEditDetails: () => void;
   onSpeak: () => void;
@@ -37,11 +39,20 @@ function resolveRecipientLabel(
   }
 }
 
+function resolveProvenanceText(
+  state: FieldProvenance | undefined,
+  copy: Record<string, string>
+): string {
+  if (state === "extracted") return copy.aiExtracted;
+  if (state === "confirmed") return copy.userConfirmed;
+  return copy.manuallyEntered;
+}
+
 export function VerificationResults({
   claim,
   evaluation,
   locale,
-  extractedFields,
+  fieldProvenance,
   speechLang,
   onEditDetails,
   onSpeak,
@@ -50,19 +61,60 @@ export function VerificationResults({
   const [showRuleBasis, setShowRuleBasis] = useState(false);
   const copy = LOCALES[locale] ?? en;
 
+  const matchedRule = evaluation.ruleId
+    ? FAILED_TRANSACTION_RULES.find((r) => r.ruleId === evaluation.ruleId)
+    : undefined;
+
+  const requiresManualReview =
+    evaluation.outcome === "MANUAL_REVIEW_REQUIRED" ||
+    evaluation.status === "MANUAL_REVIEW_REQUIRED" ||
+    Boolean(matchedRule?.manualReviewReasonIfAny);
+
+  const ruleBadge = (() => {
+    if (requiresManualReview) {
+      return { label: copy.requiresManualReview, verified: false };
+    }
+    if (
+      evaluation.outcome === "INSUFFICIENT_EVIDENCE" ||
+      evaluation.status === "INSUFFICIENT_EVIDENCE"
+    ) {
+      return { label: copy.missingInfo, verified: false };
+    }
+    if (
+      evaluation.outcome === "POSSIBLE_UNAUTHORISED_TXN_SEPARATE_ASSESSMENT" ||
+      evaluation.outcome === "OUTSIDE_VERIFIED_RULE_SCOPE"
+    ) {
+      return { label: copy.vrOutsideScope, verified: false };
+    }
+    if (matchedRule?.verificationStatus === "VERIFIED") {
+      return {
+        label: `${copy.verifiedRule} (${matchedRule.verificationStatus})`,
+        verified: true
+      };
+    }
+    return {
+      label: matchedRule?.verificationStatus ?? copy.requiresManualReview,
+      verified: false
+    };
+  })();
+
+  const isSupportedTatOutcome =
+    evaluation.outcome === "POTENTIALLY_COVERED_FAILED_TXN" &&
+    !requiresManualReview &&
+    evaluation.missingFields.length === 0;
+
   const isUncertaintyStatus =
+    !isSupportedTatOutcome ||
     evaluation.status === "INSUFFICIENT_EVIDENCE" ||
     evaluation.status === "CLOCK_ACTIVE" ||
     evaluation.status === "OUT_OF_SCOPE_FRAUD" ||
     evaluation.status === "NOT_ELIGIBLE" ||
-    evaluation.status === "MANUAL_REVIEW_REQUIRED" ||
-    evaluation.missingFields.length > 0;
+    evaluation.status === "MANUAL_REVIEW_REQUIRED";
 
-  const showCompensationResult =
-    !isUncertaintyStatus && evaluation.compensationInr > 0;
-
-  const isOverdue =
-    evaluation.status === "OVERDUE_CLAIM_READY" || evaluation.lateDays > 0;
+  const showConditionalEstimateCard =
+    isSupportedTatOutcome &&
+    evaluation.lateDays > 0 &&
+    evaluation.compensationInr > 0;
 
   const channelLabel =
     claim.type && claim.type in rulesData.channels
@@ -82,6 +134,34 @@ export function VerificationResults({
         : copy.vrUnconfirmed;
 
   const recipientLabel = resolveRecipientLabel(evaluation.eligibleRecipient, copy);
+
+  function renderProvenanceTag(field: string) {
+    const state = fieldProvenance[field] ?? "manual";
+    return (
+      <span className={`badge-tag ${state === "confirmed" ? "badge-confirmed" : ""}`}>
+        {resolveProvenanceText(state, copy)}
+      </span>
+    );
+  }
+
+  function renderRuleStatusBadge() {
+    return (
+      <span
+        className={`badge-tag ${ruleBadge.verified ? "badge-confirmed" : ""}`}
+        style={
+          !ruleBadge.verified
+            ? {
+                background: "var(--warn-bg)",
+                border: "1px solid var(--warn-border)",
+                color: "var(--warn-ink)"
+              }
+            : undefined
+        }
+      >
+        {ruleBadge.label}
+      </span>
+    );
+  }
 
   function handleJumpToEvidence() {
     document
@@ -104,14 +184,14 @@ export function VerificationResults({
           <div className="receipt-header-meta">
             <span
               className={`badge-tag ${
-                showCompensationResult
+                showConditionalEstimateCard
                   ? "badge-overdue"
                   : isUncertaintyStatus
                     ? ""
                     : "badge-confirmed"
               }`}
               style={
-                !showCompensationResult && isUncertaintyStatus
+                !showConditionalEstimateCard && isUncertaintyStatus
                   ? {
                       background: "var(--warn-bg)",
                       border: "1px solid var(--warn-border)",
@@ -146,9 +226,7 @@ export function VerificationResults({
               <dt>Payment type</dt>
               <dd>
                 <span className="receipt-kv-value">{channelLabel}</span>
-                <span className="badge-tag">
-                  {extractedFields.type ? copy.aiExtracted : copy.userProvided}
-                </span>
+                {renderProvenanceTag("type")}
               </dd>
             </div>
 
@@ -156,9 +234,7 @@ export function VerificationResults({
               <dt>Transaction amount</dt>
               <dd>
                 <span className="receipt-kv-value">{amountDisplay}</span>
-                <span className="badge-tag">
-                  {extractedFields.amount ? copy.aiExtracted : copy.userProvided}
-                </span>
+                {renderProvenanceTag("amount")}
               </dd>
             </div>
 
@@ -166,9 +242,11 @@ export function VerificationResults({
               <dt>Reversal status</dt>
               <dd>
                 <span className="receipt-kv-value">{reversedDisplay}</span>
-                <span className="badge-tag">
-                  {claim.reversed === "unsure" ? copy.missingInfo : copy.userProvided}
-                </span>
+                {claim.reversed === "unsure" ? (
+                  <span className="badge-tag">{copy.missingInfo}</span>
+                ) : (
+                  renderProvenanceTag("reversed")
+                )}
               </dd>
             </div>
 
@@ -176,9 +254,7 @@ export function VerificationResults({
               <dt>Transaction date (T)</dt>
               <dd>
                 <span className="receipt-kv-value">{claim.date || copy.vrNotSet}</span>
-                <span className="badge-tag">
-                  {extractedFields.date ? copy.aiExtracted : copy.userProvided}
-                </span>
+                {renderProvenanceTag("date")}
               </dd>
             </div>
 
@@ -191,7 +267,7 @@ export function VerificationResults({
                     ? ` (T+${evaluation.tatDays} ${copy.vrCalendarDaySuffix})`
                     : ""}
                 </span>
-                <span className="badge-tag badge-confirmed">{copy.verifiedRule}</span>
+                {renderRuleStatusBadge()}
               </dd>
             </div>
 
@@ -215,8 +291,7 @@ export function VerificationResults({
           <div className="receipt-rule-list">
             <p className="receipt-rule-item">
               <strong>{copy.vrRuleChecked}: </strong>
-              {evaluation.explanation.ruleChecked}{" "}
-              <span className="badge-tag badge-confirmed">{copy.verifiedRule}</span>
+              {evaluation.explanation.ruleChecked} {renderRuleStatusBadge()}
             </p>
             <p className="receipt-rule-item">
               <strong>{copy.vrWhatHappened}: </strong>
@@ -290,7 +365,7 @@ export function VerificationResults({
                     )
                   </h4>
                 </div>
-                <span className="badge-tag badge-confirmed">{copy.verifiedRule}</span>
+                {renderRuleStatusBadge()}
               </div>
 
               <div className="receipt-milestones">
@@ -318,7 +393,7 @@ export function VerificationResults({
 
                 <div
                   className={`receipt-milestone ${
-                    isOverdue && !isUncertaintyStatus ? "breached" : ""
+                    showConditionalEstimateCard ? "breached" : ""
                   }`}
                 >
                   <div className="receipt-milestone-label">{copy.vrCalcEndDateLabel}</div>
@@ -358,9 +433,9 @@ export function VerificationResults({
                 </div>
               </div>
               <p className="receipt-track-note">
-                Do not conflate Track A (automatic reversal &amp; ₹
-                {rulesData.compensationPerDayInr}/day delay calculation) with Track B
-                (formal grievance &amp; Ombudsman escalation eligibility).
+                Do not conflate Track A (automatic reversal &amp; conditional ₹
+                {rulesData.compensationPerDayInr}/day estimate) with Track B (formal
+                grievance &amp; Ombudsman escalation eligibility).
               </p>
             </div>
           </div>
@@ -372,8 +447,11 @@ export function VerificationResults({
             <span>· Result</span>
           </h3>
 
-          {showCompensationResult ? (
+          {showConditionalEstimateCard ? (
             <div className="receipt-result-card">
+              <div className="receipt-result-meta">
+                Conditional Statutory Estimate (Subject to Bank / NPCI Verification)
+              </div>
               <div className="receipt-result-top">
                 <span className="receipt-result-amount">
                   ₹{evaluation.compensationInr.toLocaleString("en-IN")}
@@ -393,12 +471,24 @@ export function VerificationResults({
             <div className="receipt-callout" role="status">
               <h4 className="receipt-callout-title">
                 <span>{copy.vrReviewNoticePrefix}</span>
-                <span className="mono-code">{evaluation.status}</span>
+                <span className="mono-code">{evaluation.outcome}</span>
+                <span className="badge-tag mono-code">{evaluation.status}</span>
               </h4>
 
               <p className="receipt-callout-copy">
                 {evaluation.explanation.whyApplicableOrNot}
               </p>
+
+              {requiresManualReview && evaluation.compensationInr > 0 && (
+                <div className="receipt-condition-row">
+                  <strong>Conditional estimate reference (unverified):</strong>{" "}
+                  ₹{evaluation.compensationInr.toLocaleString("en-IN")} ({evaluation.lateDays}{" "}
+                  {copy.vrOverdueSuffix} at ₹{rulesData.compensationPerDayInr}
+                  {copy.vrDrawerPerDaySuffix}) — requires bank / NPCI verification of
+                  recipient eligibility and sub-clause applicability; not guaranteed or
+                  confirmed payable.
+                </div>
+              )}
 
               {evaluation.missingFields.length > 0 && (
                 <div className="receipt-missing-list">
@@ -419,8 +509,8 @@ export function VerificationResults({
                 {evaluation.status === "OUT_OF_SCOPE_FRAUD"
                   ? "Separate route required: unauthorized or fraud disputes fall outside the RBI failed-transaction auto-reversal framework."
                   : evaluation.status === "CLOCK_ACTIVE"
-                    ? `No delayed-reversal compensation accrues yet while the statutory TAT window is still open. ${copy.vrPotentialOnlyNote}`
-                    : `No compensation figure is confirmed until unresolved facts or manual sub-clause conditions are verified. ${copy.vrPotentialOnlyNote}`}
+                    ? `No delayed-reversal estimate applies while the statutory TAT window is still open. ${copy.vrPotentialOnlyNote}`
+                    : `Manual review or missing fact confirmation required before relying on any statutory estimate. ${copy.vrPotentialOnlyNote}`}
               </div>
             </div>
           )}
@@ -458,19 +548,17 @@ export function VerificationResults({
             <span className="receipt-provenance-label">Evidence provenance</span>
             <div className="receipt-provenance-tags">
               <span className="badge-tag">
-                {extractedFields.type ? copy.aiExtracted : copy.userProvided}:{" "}
-                {copy.vrFieldChannel}
+                {resolveProvenanceText(fieldProvenance.type, copy)}: {copy.vrFieldChannel}
               </span>
               <span className="badge-tag">
-                {extractedFields.date ? copy.aiExtracted : copy.userProvided}:{" "}
-                {copy.vrFieldDate}
+                {resolveProvenanceText(fieldProvenance.date, copy)}: {copy.vrFieldDate}
               </span>
               <span className="badge-tag">
-                {extractedFields.amount ? copy.aiExtracted : copy.userProvided}:{" "}
-                {copy.vrFieldAmount}
+                {resolveProvenanceText(fieldProvenance.amount, copy)}: {copy.vrFieldAmount}
               </span>
               <span className="badge-tag">
-                {copy.userProvided}: {copy.vrFieldReversal}
+                {resolveProvenanceText(fieldProvenance.reversed, copy)}:{" "}
+                {copy.vrFieldReversal}
               </span>
             </div>
           </div>

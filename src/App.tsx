@@ -5,25 +5,36 @@ import hi from "./i18n/hi.json";
 import mr from "./i18n/mr.json";
 import {
   evaluateClaim,
-  type ClaimInput,
-  type TxnType
+  type ClaimInput
 } from "./engine/ruleEngine.ts";
+import { FAILED_TRANSACTION_RULES } from "./regulatory/datasets/failedTransactionRules.ts";
 import {
   buildComplaintLetter,
   type EscalationLevel,
   type LocaleCode
 } from "./engine/complaintLetter.ts";
 import {
+  drainQueuedExtractionJobs,
   enqueueExtractionJob,
   getQueuedExtractionJobs,
   listDraftClaims,
+  purgeLegacyDiskQueue,
   saveDraftClaim
 } from "./engine/offlineQueue.ts";
+import {
+  reconcileExtraction,
+  requestExtraction,
+  type ExtractionConflict
+} from "./engine/extractionReconciler.ts";
 import { LandingView } from "./components/LandingView.tsx";
 import { ClaimWorkspace } from "./components/ClaimWorkspace.tsx";
 import { VerificationResults } from "./components/VerificationResults.tsx";
 import { ComplaintCenter } from "./components/ComplaintCenter.tsx";
-import { EvidenceAndHistory } from "./components/EvidenceAndHistory.tsx";
+import {
+  EvidenceAndHistory,
+  type FieldProvenance,
+  type ProvenanceAuditEntry
+} from "./components/EvidenceAndHistory.tsx";
 
 const LOCALES: Record<LocaleCode, Record<string, string>> = { en, hi, mr };
 
@@ -32,6 +43,19 @@ const SPEECH_LANG: Record<LocaleCode, string> = {
   hi: "hi-IN",
   mr: "mr-IN"
 };
+
+const INITIAL_PROVENANCE: Record<string, FieldProvenance> = {
+  bank: "manual",
+  type: "manual",
+  date: "manual",
+  amount: "manual",
+  txnId: "manual",
+  reversed: "manual"
+};
+
+function formatAuditTime(): string {
+  return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
 
 export function App() {
   const [locale, setLocale] = useState<LocaleCode>("en");
@@ -46,7 +70,10 @@ export function App() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [extracting, setExtracting] = useState<boolean>(false);
   const [confidenceMap, setConfidenceMap] = useState<Record<string, number>>({});
-  const [extractedFields, setExtractedFields] = useState<Record<string, boolean>>({});
+  const [fieldProvenance, setFieldProvenance] =
+    useState<Record<string, FieldProvenance>>(INITIAL_PROVENANCE);
+  const [provenanceHistory, setProvenanceHistory] = useState<ProvenanceAuditEntry[]>([]);
+  const [extractionConflicts, setExtractionConflicts] = useState<ExtractionConflict[]>([]);
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [statusTone, setStatusTone] = useState<"info" | "warn">("info");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -66,8 +93,44 @@ export function App() {
     asOfDate: "2026-12-16"
   });
 
+  // Live refs so async extraction & reconnect handlers never overwrite newer user edits
+  const claimRef = useRef<ClaimInput>(claim);
+  const provenanceRef = useRef<Record<string, FieldProvenance>>(fieldProvenance);
+  const manuallyEditedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    claimRef.current = claim;
+  }, [claim]);
+
+  useEffect(() => {
+    provenanceRef.current = fieldProvenance;
+  }, [fieldProvenance]);
+
   const t = LOCALES[locale];
   const evaluation = useMemo(() => evaluateClaim(claim), [claim]);
+  const ruleStatusLabel = useMemo(() => {
+    const matched = evaluation.ruleId
+      ? FAILED_TRANSACTION_RULES.find((r) => r.ruleId === evaluation.ruleId)
+      : undefined;
+    if (
+      evaluation.outcome === "MANUAL_REVIEW_REQUIRED" ||
+      evaluation.status === "MANUAL_REVIEW_REQUIRED" ||
+      matched?.manualReviewReasonIfAny
+    ) {
+      return "Requires Manual Review";
+    }
+    if (evaluation.outcome === "INSUFFICIENT_EVIDENCE") {
+      return "Insufficient Evidence";
+    }
+    if (
+      evaluation.outcome === "POSSIBLE_UNAUTHORISED_TXN_SEPARATE_ASSESSMENT" ||
+      evaluation.outcome === "OUTSIDE_VERIFIED_RULE_SCOPE"
+    ) {
+      return "Outside TAT Rule Scope";
+    }
+    return matched ? `Rule Status: ${matched.verificationStatus}` : "Requires Manual Review";
+  }, [evaluation]);
+
   const letter = useMemo(
     () =>
       buildComplaintLetter({
@@ -79,17 +142,90 @@ export function App() {
     [locale, level, claim, evaluation]
   );
 
+  function setNotice(msg: string, tone: "info" | "warn" = "info") {
+    setStatusMessage(msg);
+    setStatusTone(tone);
+  }
+
+  function applyExtractionResult(
+    parsed: Awaited<ReturnType<typeof requestExtraction>>["data"]
+  ) {
+    setConfidenceMap(parsed.confidence);
+    const reconciled = reconcileExtraction({
+      currentClaim: claimRef.current,
+      currentProvenance: provenanceRef.current,
+      manuallyEditedFields: manuallyEditedRef.current,
+      extracted: parsed,
+      auditTime: formatAuditTime()
+    });
+
+    claimRef.current = reconciled.nextClaim;
+    provenanceRef.current = reconciled.nextProvenance;
+    setClaim(reconciled.nextClaim);
+    setFieldProvenance(reconciled.nextProvenance);
+    if (reconciled.newAuditEntries.length > 0) {
+      setProvenanceHistory((prev) => [...prev, ...reconciled.newAuditEntries]);
+    }
+    setExtractionConflicts(reconciled.conflicts);
+    return reconciled;
+  }
+
   useEffect(() => {
-    const onOnline = () => setIsOnline(true);
-    const onOffline = () => setIsOnline(false);
+    const onOnline = () => {
+      setIsOnline(true);
+      void (async () => {
+        const pending = await getQueuedExtractionJobs();
+        if (pending.length === 0) return;
+
+        setExtracting(true);
+        const summary = await drainQueuedExtractionJobs(async (job) => {
+          const result = await requestExtraction({
+            imageBase64: job.imageBase64,
+            mimeType: job.mimeType
+          });
+          if (result.ok) {
+            applyExtractionResult(result.data);
+          }
+          return { ok: result.ok, retryable: result.retryable };
+        });
+        setExtracting(false);
+        setQueuedCount(summary.remaining);
+
+        if (summary.processed > 0) {
+          setNotice(
+            `Reconnected: synced ${summary.processed} in-memory screenshot job(s). Review extracted fields before calculating.`,
+            summary.failed > 0 ? "warn" : "info"
+          );
+        } else if (summary.failed > 0) {
+          setNotice(
+            "Reconnected, but extraction service failed to process queued screenshot(s). Confirm or enter details manually.",
+            "warn"
+          );
+        }
+      })();
+    };
+
+    const onOffline = () => {
+      setIsOnline(false);
+      setNotice(
+        "Offline mode: screenshot uploads will queue in memory only (never stored on disk) until reconnect.",
+        "warn"
+      );
+    };
+
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
 
     void (async () => {
-      const existingDrafts = await listDraftClaims<ClaimInput>();
-      setDrafts(existingDrafts);
-      const jobs = await getQueuedExtractionJobs();
-      setQueuedCount(jobs.length);
+      await purgeLegacyDiskQueue();
+      try {
+        const existingDrafts = await listDraftClaims<ClaimInput>();
+        setDrafts(existingDrafts);
+        const jobs = await getQueuedExtractionJobs();
+        setQueuedCount(jobs.length);
+      } catch {
+        setNotice("Local browser storage unavailable — drafts will remain in memory for this session.", "warn");
+      }
     })();
 
     return () => {
@@ -98,9 +234,66 @@ export function App() {
     };
   }, []);
 
-  function setNotice(msg: string, tone: "info" | "warn" = "info") {
-    setStatusMessage(msg);
-    setStatusTone(tone);
+  function handleChangeClaim(updated: ClaimInput, changedField?: string) {
+    claimRef.current = updated;
+    setClaim(updated);
+    if (!changedField) return;
+
+    manuallyEditedRef.current.add(changedField);
+    setExtractionConflicts((prev) => prev.filter((c) => c.field !== changedField));
+
+    const prevState = provenanceRef.current[changedField] ?? "manual";
+    if (prevState === "extracted") {
+      const nextProv: Record<string, FieldProvenance> = {
+        ...provenanceRef.current,
+        [changedField]: "confirmed"
+      };
+      provenanceRef.current = nextProv;
+      setFieldProvenance(nextProv);
+      setProvenanceHistory((prev) => [
+        ...prev,
+        { field: changedField, action: "corrected", at: formatAuditTime() }
+      ]);
+    } else if (prevState === "confirmed") {
+      const nextProv: Record<string, FieldProvenance> = {
+        ...provenanceRef.current,
+        [changedField]: "manual"
+      };
+      provenanceRef.current = nextProv;
+      setFieldProvenance(nextProv);
+    }
+  }
+
+  function handleConfirmField(field: string) {
+    const nextProv: Record<string, FieldProvenance> = {
+      ...provenanceRef.current,
+      [field]: "confirmed"
+    };
+    provenanceRef.current = nextProv;
+    setFieldProvenance(nextProv);
+    setProvenanceHistory((prev) => [
+      ...prev,
+      { field, action: "confirmed", at: formatAuditTime() }
+    ]);
+  }
+
+  function handleConfirmAllFields() {
+    const fields = ["bank", "type", "date", "amount", "txnId", "reversed"];
+    const at = formatAuditTime();
+    const newlyConfirmed = fields.filter((f) => provenanceRef.current[f] !== "confirmed");
+    if (newlyConfirmed.length === 0) {
+      setNotice("All reviewed fields are already marked User-Confirmed.");
+      return;
+    }
+    const nextProv = { ...provenanceRef.current };
+    for (const f of newlyConfirmed) nextProv[f] = "confirmed";
+    provenanceRef.current = nextProv;
+    setFieldProvenance(nextProv);
+    setProvenanceHistory((prev) => [
+      ...prev,
+      ...newlyConfirmed.map((field) => ({ field, action: "confirmed" as const, at }))
+    ]);
+    setNotice(`Confirmed ${newlyConfirmed.length} field(s) in Evidence Ledger.`);
   }
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -123,7 +316,11 @@ export function App() {
         });
         const jobs = await getQueuedExtractionJobs();
         setQueuedCount(jobs.length);
-        setNotice("Offline: screenshot queued locally in IndexedDB. Confirm or enter fields below.", "warn");
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        setNotice(
+          "Offline: screenshot queued in memory only (not saved to disk) for sync on reconnect. Confirm or enter fields below.",
+          "warn"
+        );
         setStep("confirm");
         return;
       }
@@ -131,42 +328,36 @@ export function App() {
       setExtracting(true);
       setStatusMessage("");
       try {
-        const res = await fetch("/api/extract", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            imageBase64: base64,
-            mimeType: file.type || "image/png"
-          })
+        const result = await requestExtraction({
+          imageBase64: base64,
+          mimeType: file.type || "image/png"
         });
-        const data = await res.json();
-        setConfidenceMap(data.confidence ?? {});
-        const detected: Record<string, boolean> = {};
-        if (data.type) detected.type = true;
-        if (data.date) detected.date = true;
-        if (typeof data.amount === "number") detected.amount = true;
-        if (data.bank) detected.bank = true;
-        if (data.txn_id) detected.txnId = true;
-        setExtractedFields(detected);
 
-        setClaim((prev) => ({
-          ...prev,
-          type: (data.type as TxnType | null) ?? prev.type,
-          date: data.date ?? prev.date,
-          amount: typeof data.amount === "number" ? data.amount : prev.amount,
-          bank: data.bank ?? prev.bank,
-          txnId: data.txn_id ?? prev.txnId
-        }));
-        setNotice(
-          data.fallbackToManual
-            ? "Automatic extraction unavailable for all fields — confirm or enter details manually."
-            : "Extracted fields in memory (not stored). Confirm details before calculating.",
-          data.fallbackToManual ? "warn" : "info"
-        );
-      } catch {
-        setNotice("Extraction endpoint unreachable — confirm or enter details manually.", "warn");
+        if (!result.ok) {
+          setNotice(result.errorMessage ?? "Extraction unavailable — enter details manually.", "warn");
+          return;
+        }
+
+        const reconciled = applyExtractionResult(result.data);
+        if (reconciled.conflicts.length > 0) {
+          setNotice(
+            `Extraction finished with ${reconciled.conflicts.length} conflict(s) against your confirmed/edited fields. Your existing values were kept.`,
+            "warn"
+          );
+        } else if (result.data.fallbackToManual || reconciled.appliedFields.length === 0) {
+          setNotice(
+            "Automatic extraction could not read all fields — confirm or enter details manually.",
+            "warn"
+          );
+        } else {
+          setNotice(
+            "Extracted candidate fields in memory (unconfirmed). Review and confirm before calculating.",
+            "info"
+          );
+        }
       } finally {
         setExtracting(false);
+        if (fileInputRef.current) fileInputRef.current.value = "";
         setStep("confirm");
       }
     };
@@ -175,23 +366,34 @@ export function App() {
 
   async function handleSaveDraft() {
     const id = claim.txnId?.trim() || `claim_${Date.now()}`;
-    await saveDraftClaim(id, claim);
-    const updated = await listDraftClaims<ClaimInput>();
-    setDrafts(updated);
-    setSavedAtMap((prev) => ({
-      ...prev,
-      [id]: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    }));
-    setNotice(`Saved draft "${id}" to Claim History.`);
+    try {
+      await saveDraftClaim(id, claim);
+      const updated = await listDraftClaims<ClaimInput>();
+      setDrafts(updated);
+      setSavedAtMap((prev) => ({
+        ...prev,
+        [id]: formatAuditTime()
+      }));
+      setNotice(`Saved draft "${id}" to Claim History.`);
+    } catch (err) {
+      setNotice(
+        err instanceof Error
+          ? err.message
+          : "Could not persist draft to IndexedDB in this browser session.",
+        "warn"
+      );
+    }
   }
 
   function handleEditDraft(id: string, draftClaim: ClaimInput) {
+    claimRef.current = { ...draftClaim };
     setClaim({ ...draftClaim });
     setStep("confirm");
-    setNotice(`Loaded "${id}" for editing.`);
+    setNotice(`Loaded "${id}" for editing. Prior evidence audit trail preserved.`);
   }
 
   function handleOpenLetterForDraft(id: string, draftClaim: ClaimInput) {
+    claimRef.current = { ...draftClaim };
     setClaim({ ...draftClaim });
     setStep("letter");
     setNotice(`Prepared complaint letter for "${id}".`);
@@ -216,10 +418,10 @@ export function App() {
     window.speechSynthesis.cancel();
     const spoken =
       locale === "hi"
-        ? `स्थिति: ${evaluation.status}. देरी के दिन: ${evaluation.lateDays}. देय मुआवज़ा: ${evaluation.compensationInr} रुपये.`
+        ? `स्थिति: ${evaluation.status}. देरी के दिन: ${evaluation.lateDays}. संभावित अनुमानित मुआवज़ा: ${evaluation.compensationInr} रुपये, बैंक सत्यापन के अधीन.`
         : locale === "mr"
-          ? `स्थिती: ${evaluation.status}. विलंब दिवस: ${evaluation.lateDays}. देय भरपाई: ${evaluation.compensationInr} रुपये.`
-          : `Status: ${evaluation.status}. Late days: ${evaluation.lateDays}. Compensation due: ${evaluation.compensationInr} rupees.`;
+          ? `स्थिती: ${evaluation.status}. विलंब दिवस: ${evaluation.lateDays}. संभाव्य अंदाजित भरपाई: ${evaluation.compensationInr} रुपये, बँक पडताळणीच्या अधीन.`
+          : `Status: ${evaluation.status}. Late days: ${evaluation.lateDays}. Potential estimated compensation: ${evaluation.compensationInr} rupees, subject to bank verification.`;
     const utter = new SpeechSynthesisUtterance(spoken);
     utter.lang = SPEECH_LANG[locale];
     window.speechSynthesis.speak(utter);
@@ -289,6 +491,31 @@ export function App() {
         </div>
       )}
 
+      {extractionConflicts.length > 0 && (
+        <div role="alert" className="notice-banner warn no-print">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <strong>Extraction Conflict — User Values Preserved:</strong>
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: "3px 9px", fontSize: 11 }}
+              onClick={() => setExtractionConflicts([])}
+            >
+              Dismiss
+            </button>
+          </div>
+          <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+            {extractionConflicts.map((c) => (
+              <li key={c.field}>
+                <span className="mono-code">{c.field}</span>: kept{" "}
+                <strong>{c.currentValue}</strong> ({c.reason === "confirmed" ? "User-Confirmed" : "Manually Edited"}),
+                ignored extracted value <strong>{c.extractedValue}</strong>.
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {step === "home" && (
         <LandingView
           onStartClaim={() => setStep("upload")}
@@ -304,11 +531,13 @@ export function App() {
           previewUrl={previewUrl}
           extracting={extracting}
           confidenceMap={confidenceMap}
-          extractedFields={extractedFields}
+          fieldProvenance={fieldProvenance}
           fileInputRef={fileInputRef}
           onFileChange={handleFileChange}
           onSkipToConfirm={() => setStep("confirm")}
-          onChangeClaim={(next) => setClaim(next)}
+          onChangeClaim={handleChangeClaim}
+          onConfirmField={handleConfirmField}
+          onConfirmAllFields={handleConfirmAllFields}
           onSaveDraft={handleSaveDraft}
           onEvaluate={() => setStep("result")}
         />
@@ -319,7 +548,7 @@ export function App() {
           claim={claim}
           evaluation={evaluation}
           locale={locale}
-          extractedFields={extractedFields}
+          fieldProvenance={fieldProvenance}
           speechLang={SPEECH_LANG[locale]}
           onEditDetails={() => setStep("confirm")}
           onSpeak={speakSummary}
@@ -346,7 +575,9 @@ export function App() {
       <EvidenceAndHistory
         claim={claim}
         circular={evaluation.circular}
-        extractedFields={extractedFields}
+        ruleStatusLabel={ruleStatusLabel}
+        fieldProvenance={fieldProvenance}
+        provenanceHistory={provenanceHistory}
         savedAtMap={savedAtMap}
         drafts={drafts}
         onEditDraft={handleEditDraft}
@@ -361,4 +592,3 @@ export function App() {
 }
 
 export default App;
-

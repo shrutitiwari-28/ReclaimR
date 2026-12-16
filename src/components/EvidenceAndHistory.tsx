@@ -1,10 +1,26 @@
 ﻿import type { ClaimInput } from "../engine/ruleEngine.ts";
 import { IconEdit } from "./Icons";
 
+export type FieldProvenance = "extracted" | "manual" | "confirmed";
+
+export interface ProvenanceAuditEntry {
+  field: string;
+  action: "extracted" | "corrected" | "confirmed";
+  at: string;
+}
+
+function provenanceLabel(state?: FieldProvenance): string {
+  if (state === "extracted") return "Extracted";
+  if (state === "confirmed") return "User-Confirmed";
+  return "Manually Entered";
+}
+
 interface EvidenceAndHistoryProps {
   claim: ClaimInput;
   circular: string;
-  extractedFields: Record<string, boolean>;
+  ruleStatusLabel: string;
+  fieldProvenance: Record<string, FieldProvenance>;
+  provenanceHistory: ProvenanceAuditEntry[];
   savedAtMap: Record<string, string>;
   drafts: Record<string, ClaimInput>;
   onEditDraft: (id: string, draft: ClaimInput) => void;
@@ -14,7 +30,9 @@ interface EvidenceAndHistoryProps {
 export function EvidenceAndHistory({
   claim,
   circular,
-  extractedFields,
+  ruleStatusLabel,
+  fieldProvenance,
+  provenanceHistory,
   savedAtMap,
   drafts,
   onEditDraft,
@@ -22,31 +40,100 @@ export function EvidenceAndHistory({
 }: EvidenceAndHistoryProps) {
   const draftEntries = Object.entries(drafts);
 
+  const ledgerRows: Array<{ key: string; label: string; value: string }> = [
+    {
+      key: "bank",
+      label: "Bank / PSP",
+      value: claim.bank || "Unset"
+    },
+    {
+      key: "type",
+      label: "Channel",
+      value: claim.type || "N/A"
+    },
+    {
+      key: "date",
+      label: "Date (T)",
+      value: claim.date || "Unset"
+    },
+    {
+      key: "amount",
+      label: "Amount",
+      value:
+        typeof claim.amount === "number"
+          ? `₹${claim.amount.toLocaleString("en-IN")}`
+          : "Unset"
+    },
+    {
+      key: "txnId",
+      label: "Txn ID / UTR",
+      value: claim.txnId?.trim() || "Unset"
+    },
+    {
+      key: "reversed",
+      label: "Reversal",
+      value: claim.reversed
+    }
+  ];
+
   return (
     <div className="secondary-sections no-print">
       <section className="panel" style={{ padding: 18 }}>
         <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>Evidence Ledger</h3>
         <p style={{ margin: "0 0 12px", fontSize: 12, color: "var(--ink-muted)" }}>
-          Rule: <strong className="mono-code">{circular}</strong> · Calendar-day basis
+          Rule: <strong className="mono-code">{circular}</strong> · {ruleStatusLabel}
         </p>
         <div className="tabular-num" style={{ display: "grid", gap: 8, fontSize: 13 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span>Channel &amp; Date ({claim.type || "N/A"} · {claim.date || "unset"})</span>
-            <span className={`badge-tag ${extractedFields.date ? "" : "badge-confirmed"}`}>
-              {extractedFields.date ? "Extracted" : "User-Confirmed"}
-            </span>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span>Amount (₹{(claim.amount ?? 0).toLocaleString("en-IN")})</span>
-            <span className={`badge-tag ${extractedFields.amount ? "" : "badge-confirmed"}`}>
-              {extractedFields.amount ? "Extracted" : "User-Confirmed"}
-            </span>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span>Reversal ({claim.reversed})</span>
-            <span className="badge-tag badge-confirmed">User-Confirmed</span>
-          </div>
+          {ledgerRows.map((row) => {
+            const state = fieldProvenance[row.key] ?? "manual";
+            return (
+              <div
+                key={row.key}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                  flexWrap: "wrap"
+                }}
+              >
+                <span>
+                  {row.label} ({row.value})
+                </span>
+                <span
+                  className={`badge-tag ${
+                    state === "confirmed" ? "badge-confirmed" : ""
+                  }`}
+                >
+                  {provenanceLabel(state)}
+                </span>
+              </div>
+            );
+          })}
         </div>
+
+        {provenanceHistory.length > 0 && (
+          <div
+            style={{
+              marginTop: 14,
+              paddingTop: 10,
+              borderTop: "1px solid var(--border-subtle)",
+              fontSize: 12,
+              color: "var(--ink-muted)"
+            }}
+          >
+            <strong style={{ color: "var(--ink-charcoal)", display: "block", marginBottom: 6 }}>
+              Evidence Audit Trail ({provenanceHistory.length})
+            </strong>
+            <ul style={{ margin: 0, paddingLeft: 16, display: "grid", gap: 3 }}>
+              {provenanceHistory.slice(-6).map((entry, idx) => (
+                <li key={`${entry.field}-${entry.action}-${entry.at}-${idx}`}>
+                  <span className="mono-code">{entry.field}</span> · {entry.action} ({entry.at})
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       <section className="panel" style={{ padding: 18 }}>
@@ -75,7 +162,10 @@ export function EvidenceAndHistory({
                 }}
               >
                 <div className="tabular-num" style={{ fontSize: 13 }}>
-                  <strong className="mono-code">{id}</strong> · {d.type ?? "N/A"} · ₹{(d.amount ?? 0).toLocaleString("en-IN")}
+                  <strong className="mono-code">{id}</strong> · {d.type ?? "N/A"} ·{" "}
+                  {typeof d.amount === "number"
+                    ? `₹${d.amount.toLocaleString("en-IN")}`
+                    : "Amount unset"}
                   <div style={{ fontSize: 12, color: "var(--ink-subtle)" }}>
                     Txn: {d.date || "N/A"} · Reversed: {d.reversed}
                     {savedAtMap[id] ? ` · Saved ${savedAtMap[id]}` : ""}

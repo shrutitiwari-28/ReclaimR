@@ -17,13 +17,21 @@ export default defineConfig({
         name: "ReclaimR",
         short_name: "ReclaimR",
         description: "Verify failed UPI & IMPS reversal deadlines and prepare evidence-backed RBI TAT claims.",
-        theme_color: "#0f172a",
-        background_color: "#ffffff",
+        theme_color: "#143629",
+        background_color: "#F7F5EE",
         display: "standalone",
         start_url: "/"
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,json}"]
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,json}"],
+        navigateFallback: "/index.html",
+        navigateFallbackDenylist: [/^\/api\//],
+        runtimeCaching: [
+          {
+            urlPattern: /^\/api\/.*/i,
+            handler: "NetworkOnly"
+          }
+        ]
       }
     })
   ]

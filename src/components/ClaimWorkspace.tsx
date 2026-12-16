@@ -1,5 +1,12 @@
 ﻿import type { ClaimInput, ReversalAnswer, TxnType } from "../engine/ruleEngine.ts";
+import type { FieldProvenance } from "./EvidenceAndHistory.tsx";
 import { IconArrowRight, IconUpload } from "./Icons";
+
+function provenanceLabel(state?: FieldProvenance): string {
+  if (state === "extracted") return "Extracted";
+  if (state === "confirmed") return "User-Confirmed";
+  return "Manually Entered";
+}
 
 interface ClaimWorkspaceProps {
   mode: "upload" | "confirm";
@@ -8,11 +15,13 @@ interface ClaimWorkspaceProps {
   previewUrl: string | null;
   extracting: boolean;
   confidenceMap: Record<string, number>;
-  extractedFields: Record<string, boolean>;
+  fieldProvenance: Record<string, FieldProvenance>;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   onFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onSkipToConfirm: () => void;
-  onChangeClaim: (updated: ClaimInput) => void;
+  onChangeClaim: (updated: ClaimInput, changedField?: string) => void;
+  onConfirmField: (field: string) => void;
+  onConfirmAllFields: () => void;
   onSaveDraft: () => void;
   onEvaluate: () => void;
 }
@@ -24,14 +33,43 @@ export function ClaimWorkspace({
   previewUrl,
   extracting,
   confidenceMap,
-  extractedFields,
+  fieldProvenance,
   fileInputRef,
   onFileChange,
   onSkipToConfirm,
   onChangeClaim,
+  onConfirmField,
+  onConfirmAllFields,
   onSaveDraft,
   onEvaluate
 }: ClaimWorkspaceProps) {
+  function renderProvenanceBadge(field: string, confidence?: number) {
+    const state = fieldProvenance[field] ?? "manual";
+    return (
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <span className={`badge-tag ${state === "confirmed" ? "badge-confirmed" : ""}`}>
+          {provenanceLabel(state)}
+          {state === "extracted" && confidence !== undefined
+            ? ` · ${Math.round(confidence * 100)}%`
+            : ""}
+        </span>
+        {state !== "confirmed" && (
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: "2px 8px", fontSize: 11, borderRadius: 4 }}
+            onClick={(e) => {
+              e.preventDefault();
+              onConfirmField(field);
+            }}
+          >
+            Confirm
+          </button>
+        )}
+      </span>
+    );
+  }
+
   if (mode === "upload") {
     return (
       <section className="panel">
@@ -95,7 +133,7 @@ export function ClaimWorkspace({
         <div>
           <h2 className="section-heading">Confirm Transaction &amp; Reversal Facts</h2>
           <p style={{ margin: "6px 0 0", fontSize: 13.5, color: "var(--ink-muted)" }}>
-            Review every field before evaluating statutory TAT eligibility.
+            Review every field and explicitly confirm verified facts before evaluating statutory TAT eligibility.
           </p>
         </div>
         {previewUrl && (
@@ -109,32 +147,27 @@ export function ClaimWorkspace({
 
       <div className="form-grid">
         <label className="field-label">
-          <span>
-            Bank / PSP Name{" "}
-            <span className={`badge-tag ${extractedFields.bank ? "" : "badge-confirmed"}`}>
-              {extractedFields.bank ? "Extracted" : "Confirmed"}
-            </span>
+          <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+            <span>Bank / PSP Name</span>
+            {renderProvenanceBadge("bank", confidenceMap.bank)}
           </span>
           <input
             type="text"
             className="field-input"
             value={claim.bank ?? ""}
-            onChange={(e) => onChangeClaim({ ...claim, bank: e.target.value })}
+            onChange={(e) => onChangeClaim({ ...claim, bank: e.target.value }, "bank")}
           />
         </label>
 
         <label className="field-label">
-          <span>
-            Payment Channel{" "}
-            <span className={`badge-tag ${extractedFields.type ? "" : "badge-confirmed"}`}>
-              {extractedFields.type ? "Extracted" : "Confirmed"}
-              {confidenceMap.type !== undefined ? ` · ${Math.round(confidenceMap.type * 100)}%` : ""}
-            </span>
+          <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+            <span>Payment Channel</span>
+            {renderProvenanceBadge("type", confidenceMap.type)}
           </span>
           <select
             className="field-select"
             value={claim.type ?? "UPI_P2P"}
-            onChange={(e) => onChangeClaim({ ...claim, type: e.target.value as TxnType })}
+            onChange={(e) => onChangeClaim({ ...claim, type: e.target.value as TxnType }, "type")}
           >
             <option value="UPI_P2P">UPI_P2P (T+1 calendar day)</option>
             <option value="IMPS">IMPS (T+1 calendar day)</option>
@@ -145,50 +178,48 @@ export function ClaimWorkspace({
         </label>
 
         <label className="field-label">
-          <span>
-            Transaction Date (T){" "}
-            <span className={`badge-tag ${extractedFields.date ? "" : "badge-confirmed"}`}>
-              {extractedFields.date ? "Extracted" : "Confirmed"}
-              {confidenceMap.date !== undefined ? ` · ${Math.round(confidenceMap.date * 100)}%` : ""}
-            </span>
+          <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+            <span>Transaction Date (T)</span>
+            {renderProvenanceBadge("date", confidenceMap.date)}
           </span>
           <input
             type="date"
             className="field-input"
             value={claim.date ?? ""}
-            onChange={(e) => onChangeClaim({ ...claim, date: e.target.value })}
+            onChange={(e) => onChangeClaim({ ...claim, date: e.target.value }, "date")}
           />
         </label>
 
         <label className="field-label">
-          <span>
-            Transaction Amount (INR){" "}
-            <span className={`badge-tag ${extractedFields.amount ? "" : "badge-confirmed"}`}>
-              {extractedFields.amount ? "Extracted" : "Confirmed"}
-            </span>
+          <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+            <span>Transaction Amount (INR)</span>
+            {renderProvenanceBadge("amount", confidenceMap.amount)}
           </span>
           <input
             type="number"
             min={0}
             className="field-input"
             value={claim.amount ?? ""}
-            onChange={(e) => onChangeClaim({ ...claim, amount: Number(e.target.value) })}
+            onChange={(e) =>
+              onChangeClaim(
+                { ...claim, amount: e.target.value === "" ? null : Number(e.target.value) },
+                "amount"
+              )
+            }
           />
         </label>
 
         <label className="field-label" style={{ gridColumn: "1 / -1" }}>
-          <span>
-            Transaction ID / UTR{" "}
-            <span className={`badge-tag ${extractedFields.txnId ? "" : "badge-confirmed"}`}>
-              {extractedFields.txnId ? "Extracted" : "Confirmed"}
-            </span>
+          <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+            <span>Transaction ID / UTR</span>
+            {renderProvenanceBadge("txnId", confidenceMap.txnId)}
           </span>
           <input
             type="text"
             className="field-input mono-code"
             placeholder="Enter bank reference or UPI UTR"
             value={claim.txnId ?? ""}
-            onChange={(e) => onChangeClaim({ ...claim, txnId: e.target.value })}
+            onChange={(e) => onChangeClaim({ ...claim, txnId: e.target.value }, "txnId")}
           />
         </label>
       </div>
@@ -227,8 +258,13 @@ export function ClaimWorkspace({
         aria-labelledby="reversal-question-label"
         className="reversal-card"
       >
-        <div id="reversal-question-label" className="reversal-card-title">
-          {t.askReversal}
+        <div
+          id="reversal-question-label"
+          className="reversal-card-title"
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}
+        >
+          <span>{t.askReversal}</span>
+          {renderProvenanceBadge("reversed")}
         </div>
         <div style={{ display: "flex", gap: 20, flexWrap: "wrap", fontSize: 14 }}>
           {(["yes", "no", "unsure"] as ReversalAnswer[]).map((ans) => (
@@ -237,7 +273,7 @@ export function ClaimWorkspace({
                 type="radio"
                 name="reversed"
                 checked={claim.reversed === ans}
-                onChange={() => onChangeClaim({ ...claim, reversed: ans })}
+                onChange={() => onChangeClaim({ ...claim, reversed: ans }, "reversed")}
               />
               {ans === "yes" ? t.reversedYes : ans === "no" ? t.reversedNo : t.reversedUnsure}
             </label>
@@ -252,7 +288,7 @@ export function ClaimWorkspace({
                 type="date"
                 className="field-input"
                 value={claim.reversalDate ?? ""}
-                onChange={(e) => onChangeClaim({ ...claim, reversalDate: e.target.value })}
+                onChange={(e) => onChangeClaim({ ...claim, reversalDate: e.target.value }, "reversalDate")}
               />
             </label>
           </div>
@@ -260,6 +296,9 @@ export function ClaimWorkspace({
       </div>
 
       <div style={{ display: "flex", gap: 10, marginTop: 18, flexWrap: "wrap" }}>
+        <button type="button" className="btn" onClick={onConfirmAllFields}>
+          Confirm All Reviewed Facts
+        </button>
         <button type="button" className="btn" onClick={onSaveDraft}>
           Save Draft to Ledger
         </button>
