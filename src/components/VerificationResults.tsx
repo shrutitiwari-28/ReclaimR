@@ -158,7 +158,12 @@ export function VerificationResults({
             className="tabular-num"
             style={{
               fontSize: 12,
-              color: isOverdue && evaluation.compensationInr > 0 ? "var(--accent-terracotta)" : "var(--ink-muted)",
+              color:
+                isOverdue && evaluation.compensationInr > 0
+                  ? "#D6E5DD"
+                  : !isUncertainOrBlocked && evaluation.compensationInr > 0
+                    ? "#D6E5DD"
+                    : "var(--ink-muted)",
               marginTop: 4,
               fontWeight: isOverdue && evaluation.compensationInr > 0 ? 600 : 400
             }}
@@ -200,13 +205,13 @@ export function VerificationResults({
         </div>
 
         <div className={`timeline-milestone ${evaluation.lateDays > 0 ? "breached" : ""}`}>
-          <div className="milestone-kicker" style={{ fontSize: 12, fontWeight: 700, color: evaluation.lateDays > 0 ? "var(--accent-terracotta)" : "var(--ink-subtle)" }}>
+          <div className="milestone-kicker" style={{ fontSize: 12, fontWeight: 700, color: evaluation.lateDays > 0 ? "var(--accent-emerald)" : "var(--ink-subtle)" }}>
             {copy.vrCalcEndDateLabel}
           </div>
           <div style={{ fontSize: 16, fontWeight: 700, marginTop: 4 }}>
             {evaluation.calculationEndDate || copy.vrNotAvailable}
           </div>
-          <div className="milestone-overdue" style={{ fontSize: 12.5, color: evaluation.lateDays > 0 ? "var(--accent-terracotta)" : "var(--ink-muted)", marginTop: 4 }}>
+          <div className="milestone-overdue" style={{ fontSize: 12.5, color: evaluation.lateDays > 0 ? "var(--accent-emerald)" : "var(--ink-muted)", marginTop: 4 }}>
             {copy.vrDelayBeyondTatPrefix} {evaluation.lateDays} {copy.vrCalendarDaySuffix}
           </div>
         </div>
@@ -258,11 +263,11 @@ export function VerificationResults({
 
         {evaluation.missingFields.length > 0 && (
           <div className="statutory-row">
-            <span className="statutory-row-label" style={{ color: "var(--accent-terracotta)" }}>
+            <span className="statutory-row-label" style={{ color: "var(--accent-emerald)" }}>
               {copy.missingInfo}:{" "}
             </span>
             <span className="badge-tag badge-overdue">{copy.missingInfo}</span>{" "}
-            <span style={{ color: "var(--accent-terracotta)", fontWeight: 600 }}>
+            <span style={{ color: "var(--accent-emerald)", fontWeight: 600 }}>
               {evaluation.missingFields.join(", ")}
             </span>
           </div>

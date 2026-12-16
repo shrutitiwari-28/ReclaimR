@@ -12,7 +12,7 @@ export function LandingView({ onStartClaim, onJumpConfirm }: LandingViewProps) {
       <div className="hero-grid">
         <div className="landing-copy">
           <h1 className="hero-title">
-            When money gets stuck, know what comes next.
+            When money gets stuck, <em>know what comes next.</em>
           </h1>
           <p className="hero-copy">
             ReclaimR helps you examine failed and delayed digital payments against applicable
