@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "./styles/tokens.css";
 import en from "./i18n/en.json";
 import hi from "./i18n/hi.json";
@@ -6,7 +6,6 @@ import mr from "./i18n/mr.json";
 import {
   evaluateClaim,
   type ClaimInput,
-  type TxnType
 } from "./engine/ruleEngine.ts";
 import {
   buildComplaintLetter,
@@ -19,6 +18,22 @@ import {
   listDraftClaims,
   saveDraftClaim
 } from "./engine/offlineQueue.ts";
+import type { RawEvidenceInput } from "./evidence/ingestion/ingestionService.ts";
+import type { RawExtractionHints } from "./evidence/extraction/extractionService.ts";
+import type {
+  EvidenceItem,
+  ExtractedTransactionFields,
+  FieldProvenanceRecord
+} from "./evidence/schemas/evidenceTypes.ts";
+import {
+  computeEvidenceSnapshot,
+  confirmFieldAndReconcile,
+  correctFieldAndReconcile,
+  ingestAndExtractBatch,
+  loadEvidenceSessionState,
+  mergeReconciledIntoClaim,
+  saveEvidenceSessionState
+} from "./evidence/evidenceWorkspaceService.ts";
 import { LandingView } from "./components/LandingView.tsx";
 import { ClaimWorkspace } from "./components/ClaimWorkspace.tsx";
 import { VerificationResults } from "./components/VerificationResults.tsx";
@@ -49,6 +64,13 @@ export function App() {
   const [extractedFields, setExtractedFields] = useState<Record<string, boolean>>({});
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [statusTone, setStatusTone] = useState<"info" | "warn">("info");
+
+  const [evidenceItems, setEvidenceItems] = useState<EvidenceItem[]>([]);
+  const [extractionsByEvidenceId, setExtractionsByEvidenceId] = useState<
+    Record<string, ExtractedTransactionFields>
+  >({});
+  const [provenanceRecords, setProvenanceRecords] = useState<FieldProvenanceRecord[]>([]);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [claim, setClaim] = useState<ClaimInput>({
@@ -79,6 +101,17 @@ export function App() {
     [locale, level, claim, evaluation]
   );
 
+  const evidenceSnapshot = useMemo(
+    () =>
+      computeEvidenceSnapshot({
+        items: evidenceItems,
+        extractionsByEvidenceId,
+        provenanceRecords,
+        paymentMethodHint: claim.type
+      }),
+    [evidenceItems, extractionsByEvidenceId, provenanceRecords, claim.type]
+  );
+
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
@@ -90,6 +123,13 @@ export function App() {
       setDrafts(existingDrafts);
       const jobs = await getQueuedExtractionJobs();
       setQueuedCount(jobs.length);
+
+      const savedSession = await loadEvidenceSessionState();
+      if (savedSession) {
+        setEvidenceItems(savedSession.items);
+        setExtractionsByEvidenceId(savedSession.extractionsByEvidenceId);
+        setProvenanceRecords(savedSession.provenanceRecords);
+      }
     })();
 
     return () => {
@@ -98,84 +138,241 @@ export function App() {
     };
   }, []);
 
+  async function persistEvidence(
+    nextItems: EvidenceItem[],
+    nextExtractions: Record<string, ExtractedTransactionFields>,
+    nextProvenance: FieldProvenanceRecord[]
+  ) {
+    setEvidenceItems(nextItems);
+    setExtractionsByEvidenceId(nextExtractions);
+    setProvenanceRecords(nextProvenance);
+    await saveEvidenceSessionState({
+      items: nextItems,
+      extractionsByEvidenceId: nextExtractions,
+      provenanceRecords: nextProvenance,
+      userTimelineEvents: []
+    });
+  }
+
   function setNotice(msg: string, tone: "info" | "warn" = "info") {
     setStatusMessage(msg);
     setStatusTone(tone);
   }
 
+  async function readFileAsBytes(file: File): Promise<Uint8Array> {
+    if (typeof file.arrayBuffer === "function") {
+      const buf = await file.arrayBuffer();
+      return new Uint8Array(buf);
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = reader.result;
+        if (res instanceof ArrayBuffer) resolve(new Uint8Array(res));
+        else resolve(new TextEncoder().encode(String(res || "")));
+      };
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  async function readFileAsDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
 
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = String(reader.result || "");
-      setPreviewUrl(dataUrl);
-      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
-      if (!base64) return;
+    setExtracting(true);
+    setStatusMessage("");
+    const rawInputs: RawEvidenceInput[] = [];
+    const hintsByIndex: Record<number, RawExtractionHints> = {};
+    const confidenceByIndex: Record<number, Partial<Record<string, number | null>>> = {};
+    let latestPreview: string | null = null;
+    let fallbackNeeded = false;
 
-      if (!navigator.onLine) {
-        await enqueueExtractionJob({
-          id: `job_${Date.now()}`,
-          imageBase64: base64,
-          mimeType: file.type || "image/png",
-          createdAt: new Date().toISOString()
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const bytes = await readFileAsBytes(file);
+        const isText = file.type.startsWith("text/") || file.name.toLowerCase().endsWith(".txt");
+        const text = isText ? new TextDecoder().decode(bytes) : undefined;
+        rawInputs.push({
+          fileName: file.name,
+          mimeType: file.type,
+          bytes,
+          text
         });
-        const jobs = await getQueuedExtractionJobs();
-        setQueuedCount(jobs.length);
-        setNotice("Offline: screenshot queued locally in IndexedDB. Confirm or enter fields below.", "warn");
-        setStep("confirm");
-        return;
+
+        if (file.type.startsWith("image/")) {
+          const dataUrl = await readFileAsDataUrl(file);
+          latestPreview = dataUrl;
+          const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
+
+          if (!navigator.onLine && base64) {
+            await enqueueExtractionJob({
+              id: `job_${Date.now()}_${i}`,
+              imageBase64: base64,
+              mimeType: file.type || "image/png",
+              createdAt: new Date().toISOString()
+            });
+            fallbackNeeded = true;
+          } else if (base64) {
+            try {
+              const res = await fetch("/api/extract", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  imageBase64: base64,
+                  mimeType: file.type || "image/png"
+                })
+              });
+              const data = await res.json();
+              setConfidenceMap(data.confidence ?? {});
+              const detected: Record<string, boolean> = {};
+              if (data.type) detected.type = true;
+              if (data.date) detected.date = true;
+              if (typeof data.amount === "number") detected.amount = true;
+              if (data.bank) detected.bank = true;
+              if (data.txn_id) detected.txnId = true;
+              setExtractedFields((prev) => ({ ...prev, ...detected }));
+
+              hintsByIndex[i] = {
+                amount: typeof data.amount === "number" ? data.amount : null,
+                transactionDate: data.date ?? null,
+                transactionId: data.txn_id ?? null,
+                paymentMethod: data.type ?? null,
+                bankOrProvider: data.bank ?? null,
+                extractionMethod: "GEMINI_VISION"
+              };
+              confidenceByIndex[i] = {
+                amountInr: typeof data.confidence?.amount === "number" ? data.confidence.amount : null,
+                transactionDate: typeof data.confidence?.date === "number" ? data.confidence.date : null,
+                paymentMethod: typeof data.confidence?.type === "number" ? data.confidence.type : null
+              };
+              if (data.fallbackToManual) fallbackNeeded = true;
+            } catch {
+              fallbackNeeded = true;
+            }
+          }
+        }
       }
 
-      setExtracting(true);
-      setStatusMessage("");
-      try {
-        const res = await fetch("/api/extract", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            imageBase64: base64,
-            mimeType: file.type || "image/png"
-          })
-        });
-        const data = await res.json();
-        setConfidenceMap(data.confidence ?? {});
-        const detected: Record<string, boolean> = {};
-        if (data.type) detected.type = true;
-        if (data.date) detected.date = true;
-        if (typeof data.amount === "number") detected.amount = true;
-        if (data.bank) detected.bank = true;
-        if (data.txn_id) detected.txnId = true;
-        setExtractedFields(detected);
+      if (latestPreview) setPreviewUrl(latestPreview);
+      const jobs = await getQueuedExtractionJobs();
+      setQueuedCount(jobs.length);
 
-        setClaim((prev) => ({
-          ...prev,
-          type: (data.type as TxnType | null) ?? prev.type,
-          date: data.date ?? prev.date,
-          amount: typeof data.amount === "number" ? data.amount : prev.amount,
-          bank: data.bank ?? prev.bank,
-          txnId: data.txn_id ?? prev.txnId
-        }));
+      const snap = await ingestAndExtractBatch({
+        inputs: rawInputs,
+        existingItems: evidenceItems,
+        existingExtractions: extractionsByEvidenceId,
+        existingProvenance: provenanceRecords,
+        paymentMethodHint: claim.type,
+        hintsByIndex,
+        confidenceByIndex
+      });
+
+      await persistEvidence(snap.items, snap.extractionsByEvidenceId, snap.provenanceRecords);
+      setClaim((prev) => mergeReconciledIntoClaim(prev, snap.reconciliation));
+
+      if (snap.rejected.length > 0) {
         setNotice(
-          data.fallbackToManual
-            ? "Automatic extraction unavailable for all fields — confirm or enter details manually."
-            : "Extracted fields in memory (not stored). Confirm details before calculating.",
-          data.fallbackToManual ? "warn" : "info"
+          `Ingested ${snap.items.length - evidenceItems.length} item(s); skipped ${snap.rejected.length}: ${snap.rejected.map((r) => `${r.sourceName} (${r.reason})`).join("; ")}`,
+          "warn"
         );
-      } catch {
-        setNotice("Extraction endpoint unreachable — confirm or enter details manually.", "warn");
-      } finally {
-        setExtracting(false);
-        setStep("confirm");
+      } else if (fallbackNeeded || !navigator.onLine) {
+        setNotice(
+          "Evidence saved with manual confirmation fallback where automatic extraction was unavailable.",
+          "warn"
+        );
+      } else {
+        setNotice("Ingested evidence, extracted fields, and updated reconciliation.");
       }
-    };
-    reader.readAsDataURL(file);
+    } finally {
+      setExtracting(false);
+      setStep("confirm");
+    }
+  }
+
+  async function handleAddPastedText(text: string, label?: string) {
+    const snap = await ingestAndExtractBatch({
+      inputs: [{ fileName: label || "Pasted SMS / Email", text }],
+      existingItems: evidenceItems,
+      existingExtractions: extractionsByEvidenceId,
+      existingProvenance: provenanceRecords,
+      paymentMethodHint: claim.type
+    });
+    await persistEvidence(snap.items, snap.extractionsByEvidenceId, snap.provenanceRecords);
+    setClaim((prev) => mergeReconciledIntoClaim(prev, snap.reconciliation));
+    setNotice("Ingested pasted text and updated reconciliation.");
+    setStep("confirm");
+  }
+
+  async function handleConfirmProvenanceField(evidenceId: string, fieldPath: string) {
+    const snap = confirmFieldAndReconcile({
+      items: evidenceItems,
+      extractionsByEvidenceId,
+      provenanceRecords,
+      evidenceId,
+      fieldPath,
+      paymentMethodHint: claim.type
+    });
+    await persistEvidence(snap.items, snap.extractionsByEvidenceId, snap.provenanceRecords);
+    setClaim((prev) => mergeReconciledIntoClaim(prev, snap.reconciliation));
+    setNotice(`Confirmed ${fieldPath} and re-ran reconciliation.`);
+  }
+
+  async function handleCorrectProvenanceField(
+    evidenceId: string,
+    fieldPath: string,
+    nextNormalisedValue: unknown,
+    note?: string
+  ) {
+    const snap = correctFieldAndReconcile({
+      items: evidenceItems,
+      extractionsByEvidenceId,
+      provenanceRecords,
+      evidenceId,
+      fieldPath,
+      nextNormalisedValue,
+      note,
+      paymentMethodHint: claim.type
+    });
+    await persistEvidence(snap.items, snap.extractionsByEvidenceId, snap.provenanceRecords);
+    setClaim((prev) => mergeReconciledIntoClaim(prev, snap.reconciliation));
+    setNotice(`Updated ${fieldPath} (history preserved) and re-ran reconciliation.`);
+  }
+
+  function handleExportEvidenceJson() {
+    const blob = new Blob([evidenceSnapshot.summaryJson], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "reclaimr-evidence-summary.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    setNotice("Exported traceable evidence summary JSON.");
+  }
+
+  function handlePrintEvidenceSummary() {
+    window.print();
   }
 
   async function handleSaveDraft() {
     const id = claim.txnId?.trim() || `claim_${Date.now()}`;
     await saveDraftClaim(id, claim);
+    await saveEvidenceSessionState({
+      items: evidenceItems,
+      extractionsByEvidenceId,
+      provenanceRecords,
+      userTimelineEvents: []
+    });
     const updated = await listDraftClaims<ClaimInput>();
     setDrafts(updated);
     setSavedAtMap((prev) => ({
@@ -312,6 +509,13 @@ export function App() {
           extractedFields={extractedFields}
           fileInputRef={fileInputRef}
           onFileChange={handleFileChange}
+          onAddPastedText={handleAddPastedText}
+          evidenceItems={evidenceItems}
+          extractionsByEvidenceId={extractionsByEvidenceId}
+          provenanceRecords={provenanceRecords}
+          checklist={evidenceSnapshot.checklist}
+          onConfirmField={handleConfirmProvenanceField}
+          onCorrectField={handleCorrectProvenanceField}
           onSkipToConfirm={() => setStep("confirm")}
           onChangeClaim={(next) => setClaim(next)}
           onSaveDraft={handleSaveDraft}
@@ -352,6 +556,12 @@ export function App() {
         claim={claim}
         circular={evaluation.circular}
         extractedFields={extractedFields}
+        evidenceItems={evidenceItems}
+        reconciliation={evidenceSnapshot.reconciliation}
+        timeline={evidenceSnapshot.timeline}
+        summaryExport={evidenceSnapshot.summaryExport}
+        onExportEvidenceJson={handleExportEvidenceJson}
+        onPrintEvidenceSummary={handlePrintEvidenceSummary}
         savedAtMap={savedAtMap}
         drafts={drafts}
         onEditDraft={handleEditDraft}
@@ -362,4 +572,3 @@ export function App() {
 }
 
 export default App;
-

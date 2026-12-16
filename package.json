@@ -1,31 +1,32 @@
 {
-    "name": "reclaimr",
-    "private": true,
-    "version": "0.0.0",
-    "type": "module",
-    "scripts": {
-        "dev": "vite",
-        "build": "tsc -b && vite build",
-        "lint": "oxlint",
-        "preview": "vite preview"
-    },
-    "dependencies": {
-        "idb-keyval": "^6.3.0",
-        "react": "^19.3.1",
-        "react-dom": "^19.3.1"
-    },
-    "devDependencies": {
-        "@types/node": "^26.6.12",
-        "@types/react": "^19.3.3",
-        "@types/react-dom": "^19.3.0",
-        "@vitejs/plugin-react": "^4.4.1",
-        "oxlint": "^1.97.0",
-        "typescript": "~7.0.2",
-        "vite": "^6.3.5",
-        "vite-plugin-pwa": "^0.21.2",
-        "vitest": "^3.2.7"
-    },
-    "overrides": {
-        "rollup": "npm:@rollup/wasm-node@4.71.1"
-    }
+    "name":  "reclaimr",
+    "private":  true,
+    "version":  "0.0.0",
+    "type":  "module",
+    "scripts":  {
+                    "dev":  "vite",
+                    "build":  "tsc -b \u0026\u0026 vite build",
+                    "lint":  "oxlint",
+                    "preview":  "vite preview",
+                    "test":  "node --experimental-strip-types --test src/engine/ruleEngine.test.ts src/regulatory/tests/regulatoryEngine.test.ts src/evidence/tests/evidenceEngine.test.ts"
+                },
+    "dependencies":  {
+                         "idb-keyval":  "^6.3.0",
+                         "react":  "^19.3.1",
+                         "react-dom":  "^19.3.1"
+                     },
+    "devDependencies":  {
+                            "@types/node":  "^26.6.12",
+                            "@types/react":  "^19.3.3",
+                            "@types/react-dom":  "^19.3.0",
+                            "@vitejs/plugin-react":  "^4.4.1",
+                            "oxlint":  "^1.97.0",
+                            "typescript":  "~7.0.2",
+                            "vite":  "^6.3.5",
+                            "vite-plugin-pwa":  "^0.21.2",
+                            "vitest":  "^3.2.7"
+                        },
+    "overrides":  {
+                      "rollup":  "npm:@rollup/wasm-node@4.71.1"
+                  }
 }
