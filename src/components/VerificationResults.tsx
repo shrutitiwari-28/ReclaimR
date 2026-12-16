@@ -311,7 +311,8 @@ export function VerificationResults({
             <button
               type="button"
               className="btn"
-              style={{ padding: "6px 12px", fontSize: 12 }}
+              style={{ padding: "8px 14px", fontSize: "0.8rem" }}
+              aria-expanded={showRuleBasis}
               onClick={() => setShowRuleBasis((prev) => !prev)}
             >
               {showRuleBasis ? copy.vrCollapseRule : copy.vrExpandRule}
@@ -636,6 +637,7 @@ export function VerificationResults({
           <button
             type="button"
             className="btn receipt-action-btn"
+            aria-label={`${copy.vrReadAloudPrefix} (${speechLang})`}
             onClick={onSpeak}
           >
             <IconSpeaker size={14} />

@@ -40,7 +40,7 @@ export function ComplaintCenter({
                 : "Level 2 — Draft for RBI Complaint Management System (cms.rbi.org.in) or 14448 under RB-IOS, 2026 (subject to prerequisites)."}
             </p>
           </div>
-          <div className="lang-group" aria-label="Letter language">
+          <div className="lang-group" role="group" aria-label="Letter language">
             {(
               [
                 { code: "en", label: "English" },
@@ -52,6 +52,7 @@ export function ComplaintCenter({
                 key={item.code}
                 type="button"
                 className={`lang-btn ${locale === item.code ? "active" : ""}`}
+                aria-pressed={locale === item.code}
                 onClick={() => onChangeLocale(item.code)}
               >
                 {item.label}

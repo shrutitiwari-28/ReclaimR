@@ -57,7 +57,8 @@ export function ClaimWorkspace({
           <button
             type="button"
             className="btn"
-            style={{ padding: "2px 8px", fontSize: 11, borderRadius: 4 }}
+            style={{ padding: "8px 12px", fontSize: "0.75rem", borderRadius: 6 }}
+            aria-label={`Confirm ${field} value`}
             onClick={(e) => {
               e.preventDefault();
               onConfirmField(field);

@@ -4,6 +4,14 @@
   box-sizing: border-box;
 }
 
+html {
+  font-size: 16px;
+}
+
+html.large-text {
+  font-size: 19px;
+}
+
 html,
 body {
   margin: 0;
@@ -13,7 +21,6 @@ body {
   background-color: #F7F5EE;
   color: #1D2621;
   font-family: "Inter", sans-serif;
-  font-size: 16px;
   line-height: 1.55;
   text-align: left;
   -webkit-font-smoothing: antialiased;

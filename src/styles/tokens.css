@@ -51,6 +51,10 @@
   outline-offset: 2px;
 }
 
+html.large-text {
+  font-size: 19px;
+}
+
 html, body {
   margin: 0;
   padding: 0;
@@ -58,7 +62,6 @@ html, body {
   background: var(--bg-ivory);
   color: var(--ink-charcoal);
   font-family: var(--font-sans);
-  font-size: 16px;
   line-height: 1.55;
   text-align: left;
   -webkit-font-smoothing: antialiased;
@@ -193,10 +196,15 @@ button {
   background: transparent;
   color: var(--ink-muted);
   font-family: var(--sans);
-  font-size: 12px;
+  font-size: 0.78rem;
   font-weight: 600;
-  padding: 5px 11px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
   border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transition: background-color 0.18s ease, color 0.18s ease;
 }
 
@@ -215,6 +223,7 @@ button {
   align-items: center;
   justify-content: center;
   gap: 8px;
+  min-height: 44px;
   padding: 10px 16px;
   border-radius: 8px;
   font-family: var(--font-sans);
@@ -225,6 +234,20 @@ button {
   color: var(--ink-charcoal);
   text-decoration: none;
   transition: transform 0.18s var(--ease-fintech), background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.text-scale-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+
+.text-scale-btn[aria-pressed="true"] {
+  background: var(--accent-emerald);
+  color: #F7F5EE;
+  border-color: var(--accent-emerald);
 }
 
 .btn-hero {
@@ -605,13 +628,14 @@ button {
 .field-input,
 .field-select {
   width: 100%;
-  padding: 11px 13px;
+  min-height: 44px;
+  padding: 10px 13px;
   border-radius: 4px;
   border: 1px solid var(--border-strong);
   background: #FFFFFF;
   color: var(--ink-charcoal);
   font-family: var(--sans);
-  font-size: 14px;
+  font-size: 0.9375rem;
   font-variant-numeric: tabular-nums;
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
@@ -956,6 +980,24 @@ input[type="radio"] {
   .mini-card:last-child,
   .timeline-milestone:last-child {
     border-bottom: 0;
+  }
+}
+
+@media (max-width: 420px) {
+  .app-container {
+    padding: 0.875rem 1rem 2.5rem;
+  }
+
+  .panel {
+    padding: 18px 14px;
+  }
+
+  .upload-dropzone {
+    padding: 16px;
+  }
+
+  .sgr-fullbleed {
+    margin-inline: -1rem;
   }
 }
 

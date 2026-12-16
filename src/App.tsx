@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState } from "react";
+﻿import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import "./styles/tokens.css";
 import en from "./i18n/en.json";
 import hi from "./i18n/hi.json";
@@ -27,14 +27,29 @@ import {
   type ExtractionConflict
 } from "./engine/extractionReconciler.ts";
 import { LandingView } from "./components/LandingView.tsx";
-import { ClaimWorkspace } from "./components/ClaimWorkspace.tsx";
-import { VerificationResults } from "./components/VerificationResults.tsx";
-import { ComplaintCenter } from "./components/ComplaintCenter.tsx";
 import {
   EvidenceAndHistory,
   type FieldProvenance,
   type ProvenanceAuditEntry
 } from "./components/EvidenceAndHistory.tsx";
+
+const ClaimWorkspace = lazy(() =>
+  import("./components/ClaimWorkspace.tsx").then((m) => ({
+    default: m.ClaimWorkspace
+  }))
+);
+const VerificationResults = lazy(() =>
+  import("./components/VerificationResults.tsx").then((m) => ({
+    default: m.VerificationResults
+  }))
+);
+const ComplaintCenter = lazy(() =>
+  import("./components/ComplaintCenter.tsx").then((m) => ({
+    default: m.ComplaintCenter
+  }))
+);
+
+const LARGE_TEXT_KEY = "reclaimr_large_text";
 
 const LOCALES: Record<LocaleCode, Record<string, string>> = { en, hi, mr };
 
@@ -59,6 +74,13 @@ function formatAuditTime(): string {
 
 export function App() {
   const [locale, setLocale] = useState<LocaleCode>("en");
+  const [largeText, setLargeText] = useState<boolean>(() => {
+    try {
+      return typeof window !== "undefined" && localStorage.getItem(LARGE_TEXT_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
   const [step, setStep] = useState<"home" | "upload" | "confirm" | "result" | "letter">("home");
   const [level, setLevel] = useState<EscalationLevel>("L1_NODAL");
   const [isOnline, setIsOnline] = useState<boolean>(
@@ -97,6 +119,15 @@ export function App() {
   const claimRef = useRef<ClaimInput>(claim);
   const provenanceRef = useRef<Record<string, FieldProvenance>>(fieldProvenance);
   const manuallyEditedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("large-text", largeText);
+    try {
+      localStorage.setItem(LARGE_TEXT_KEY, largeText ? "1" : "0");
+    } catch {
+      // Ignore storage failures in private browsing
+    }
+  }, [largeText]);
 
   useEffect(() => {
     claimRef.current = claim;
@@ -449,12 +480,24 @@ export function App() {
             Save Draft
           </button>
 
-          <div className="lang-group" aria-label="Interface language">
+          <button
+            type="button"
+            className="btn text-scale-btn"
+            aria-pressed={largeText}
+            aria-label={largeText ? "Switch to standard text size" : "Switch to large text size"}
+            onClick={() => setLargeText((prev) => !prev)}
+          >
+            {largeText ? "A+" : "A"}
+          </button>
+
+          <div className="lang-group" role="group" aria-label="Interface language">
             {(["en", "hi", "mr"] as LocaleCode[]).map((code) => (
               <button
                 key={code}
                 type="button"
                 className={`lang-btn ${locale === code ? "active" : ""}`}
+                aria-pressed={locale === code}
+                aria-label={`Switch interface language to ${code.toUpperCase()}`}
                 onClick={() => setLocale(code)}
               >
                 {code.toUpperCase()}
@@ -477,6 +520,7 @@ export function App() {
             key={item.key}
             type="button"
             className={`step-tab ${step === item.key ? "active" : ""}`}
+            aria-current={step === item.key ? "step" : undefined}
             onClick={() => setStep(item.key)}
           >
             <span className="step-num">{item.num}</span>
@@ -523,54 +567,56 @@ export function App() {
         />
       )}
 
-      {(step === "upload" || step === "confirm") && (
-        <ClaimWorkspace
-          mode={step}
-          claim={claim}
-          t={t}
-          previewUrl={previewUrl}
-          extracting={extracting}
-          confidenceMap={confidenceMap}
-          fieldProvenance={fieldProvenance}
-          fileInputRef={fileInputRef}
-          onFileChange={handleFileChange}
-          onSkipToConfirm={() => setStep("confirm")}
-          onChangeClaim={handleChangeClaim}
-          onConfirmField={handleConfirmField}
-          onConfirmAllFields={handleConfirmAllFields}
-          onSaveDraft={handleSaveDraft}
-          onEvaluate={() => setStep("result")}
-        />
-      )}
+      <Suspense fallback={<section className="panel" aria-busy="true">Loading view…</section>}>
+        {(step === "upload" || step === "confirm") && (
+          <ClaimWorkspace
+            mode={step}
+            claim={claim}
+            t={t}
+            previewUrl={previewUrl}
+            extracting={extracting}
+            confidenceMap={confidenceMap}
+            fieldProvenance={fieldProvenance}
+            fileInputRef={fileInputRef}
+            onFileChange={handleFileChange}
+            onSkipToConfirm={() => setStep("confirm")}
+            onChangeClaim={handleChangeClaim}
+            onConfirmField={handleConfirmField}
+            onConfirmAllFields={handleConfirmAllFields}
+            onSaveDraft={handleSaveDraft}
+            onEvaluate={() => setStep("result")}
+          />
+        )}
 
-      {step === "result" && (
-        <VerificationResults
-          claim={claim}
-          evaluation={evaluation}
-          locale={locale}
-          fieldProvenance={fieldProvenance}
-          speechLang={SPEECH_LANG[locale]}
-          onEditDetails={() => setStep("confirm")}
-          onSpeak={speakSummary}
-          onBuildLetter={() => setStep("letter")}
-        />
-      )}
+        {step === "result" && (
+          <VerificationResults
+            claim={claim}
+            evaluation={evaluation}
+            locale={locale}
+            fieldProvenance={fieldProvenance}
+            speechLang={SPEECH_LANG[locale]}
+            onEditDetails={() => setStep("confirm")}
+            onSpeak={speakSummary}
+            onBuildLetter={() => setStep("letter")}
+          />
+        )}
 
-      {step === "letter" && (
-        <ComplaintCenter
-          locale={locale}
-          level={level}
-          subject={letter.subject}
-          body={letter.body}
-          onChangeLocale={setLocale}
-          onChangeLevel={setLevel}
-          onEditLetterDetails={() => setStep("confirm")}
-          onDownloadPdf={handleDownloadPdf}
-          onCopyLetter={handleCopyLetter}
-          onSaveDraft={handleSaveDraft}
-          mailtoUrl={mailtoUrl}
-        />
-      )}
+        {step === "letter" && (
+          <ComplaintCenter
+            locale={locale}
+            level={level}
+            subject={letter.subject}
+            body={letter.body}
+            onChangeLocale={setLocale}
+            onChangeLevel={setLevel}
+            onEditLetterDetails={() => setStep("confirm")}
+            onDownloadPdf={handleDownloadPdf}
+            onCopyLetter={handleCopyLetter}
+            onSaveDraft={handleSaveDraft}
+            mailtoUrl={mailtoUrl}
+          />
+        )}
+      </Suspense>
 
       <EvidenceAndHistory
         claim={claim}

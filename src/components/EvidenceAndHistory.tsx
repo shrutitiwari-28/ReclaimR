@@ -175,7 +175,8 @@ export function EvidenceAndHistory({
                   <button
                     type="button"
                     className="btn"
-                    style={{ padding: "5px 9px", fontSize: 12 }}
+                    style={{ padding: "8px 12px", fontSize: "0.8rem" }}
+                    aria-label={`Edit saved draft ${id}`}
                     onClick={() => onEditDraft(id, d)}
                   >
                     <IconEdit size={13} />
@@ -184,7 +185,8 @@ export function EvidenceAndHistory({
                   <button
                     type="button"
                     className="btn"
-                    style={{ padding: "5px 9px", fontSize: 12 }}
+                    style={{ padding: "8px 12px", fontSize: "0.8rem" }}
+                    aria-label={`Open complaint letter for draft ${id}`}
                     onClick={() => onOpenLetterForDraft(id, d)}
                   >
                     Letter
