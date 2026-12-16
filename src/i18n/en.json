@@ -1,0 +1,9 @@
+﻿{
+  "appTitle": "ReclaimR",
+  "tagline": "Find the compensation. Prove the delay. Prepare the claim.",
+  "disclaimer": "Information and claim-preparation aid only — not legal advice or guaranteed bank recovery. Uploaded screenshots are processed in memory and not stored on the server.",
+  "askReversal": "Has the money been reversed? When?",
+  "reversedYes": "Yes, reversed",
+  "reversedNo": "No, still pending",
+  "reversedUnsure": "Not sure yet"
+}

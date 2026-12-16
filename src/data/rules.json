@@ -1,0 +1,16 @@
+﻿{
+  "circular": "RBI/2019-20/67 · DPSS.CO.PD.No.629/02.01.014/2019-20",
+  "circularDate": "2019-09-20",
+  "compensationPerDayInr": 100,
+  "dayBasis": "calendar_days",
+  "ombudsmanScheme": "RB-IOS, 2026 (effective 2026-07-01)",
+  "bankResponseDays": 30,
+  "ombudsmanFilingWindowDays": 90,
+  "channels": {
+    "UPI_P2P": { "tatDays": 1, "label": "UPI Person-to-Person (Beneficiary Not Credited)" },
+    "IMPS": { "tatDays": 1, "label": "IMPS Transfer (Beneficiary Not Credited)" },
+    "UPI_MERCHANT": { "tatDays": 5, "label": "UPI Merchant Payment (No Merchant Confirmation)" },
+    "ATM": { "tatDays": 5, "label": "ATM / Micro-ATM (Cash Not Dispensed)" },
+    "CARD": { "tatDays": 5, "label": "Card PoS / E-Commerce (No Confirmation)" }
+  }
+}

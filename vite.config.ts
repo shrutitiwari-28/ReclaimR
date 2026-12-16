@@ -1,0 +1,24 @@
+﻿import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import { VitePWA } from "vite-plugin-pwa";
+
+export default defineConfig({
+  plugins: [
+    react(),
+    VitePWA({
+      registerType: "autoUpdate",
+      manifest: {
+        name: "ReclaimR",
+        short_name: "ReclaimR",
+        description: "Verify failed UPI & IMPS reversal deadlines and prepare evidence-backed RBI TAT claims.",
+        theme_color: "#0f172a",
+        background_color: "#ffffff",
+        display: "standalone",
+        start_url: "/"
+      },
+      workbox: {
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,json}"]
+      }
+    })
+  ]
+});
