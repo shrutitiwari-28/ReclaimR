@@ -1,5 +1,6 @@
 import rulesData from "../data/rules.json" with { type: "json" };
 import { IconArrowRight } from "./Icons";
+import ScrollGradientReveal from "@/components/ui/scroll-gradient-reveal";
 
 interface LandingViewProps {
   onStartClaim: () => void;
@@ -8,6 +9,7 @@ interface LandingViewProps {
 
 export function LandingView({ onStartClaim, onJumpConfirm }: LandingViewProps) {
   return (
+    <>
     <section className="panel reclaim-landing">
       <div className="hero-grid">
         <div className="landing-copy">
@@ -88,5 +90,37 @@ export function LandingView({ onStartClaim, onJumpConfirm }: LandingViewProps) {
         <span>Preliminary information only. Outcomes depend on transaction facts and applicable rules.</span>
       </div>
     </section>
+
+    <div className="sgr-fullbleed no-print">
+      <ScrollGradientReveal
+        beforeColor="#F7F5EE"
+        gradient={["#E6EFEA", "#B2CBBF", "#5F8D78", "#275340"]}
+        afterColor="#143629"
+        scrollLength={2.2}
+        waveHeight={0.6}
+        waveWidth={0.28}
+        wavePosition={0.5}
+        softness={0.4}
+        grain={4}
+        smoothness={0.12}
+        beforeText="When a payment stalls,"
+        beforeText2="the clock starts ticking."
+        beforeTextColor="#143629"
+        beforeTextColor2="rgba(20, 54, 41, 0.55)"
+        afterText="Know the RBI deadline."
+        afterText2="Claim what you're owed."
+        afterTextColor="#F7F5EE"
+        afterTextColor2="rgba(247, 245, 238, 0.62)"
+        fontSize={56}
+        tabletFontSize={44}
+        phoneFontSize={32}
+        fontWeight={500}
+        fontFamily="var(--font-display)"
+        letterSpacing="-0.03em"
+        lineHeight={1.08}
+        label="ReclaimR RBI turnaround-time transition"
+      />
+    </div>
+    </>
   );
 }

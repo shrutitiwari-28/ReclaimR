@@ -835,6 +835,14 @@ button {
   text-align: left;
 }
 
+/* Full-Bleed Scroll Gradient Reveal Wrapper */
+.sgr-fullbleed {
+  margin-top: 2rem;
+  margin-inline: calc(-1 * clamp(2rem, 5vw, 5rem));
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
 /* Secondary Ledger & History Grid */
 .secondary-sections {
   display: grid;
@@ -894,6 +902,10 @@ input[type="radio"] {
 @media (max-width: 680px) {
   .app-container {
     padding: 1rem 1.25rem 3rem;
+  }
+
+  .sgr-fullbleed {
+    margin-inline: -1.25rem;
   }
 
   .mini-card:first-child,
