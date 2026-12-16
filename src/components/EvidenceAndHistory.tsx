@@ -27,9 +27,9 @@ export function EvidenceAndHistory({
       <section className="panel" style={{ padding: 18 }}>
         <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>Evidence Ledger</h3>
         <p style={{ margin: "0 0 12px", fontSize: 12, color: "var(--ink-muted)" }}>
-          Rule: <strong>{circular}</strong> · Calendar-day basis
+          Rule: <strong className="mono-code">{circular}</strong> · Calendar-day basis
         </p>
-        <div style={{ display: "grid", gap: 8, fontSize: 13 }}>
+        <div className="tabular-num" style={{ display: "grid", gap: 8, fontSize: 13 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span>Channel &amp; Date ({claim.type || "N/A"} · {claim.date || "unset"})</span>
             <span className={`badge-tag ${extractedFields.date ? "" : "badge-confirmed"}`}>
@@ -74,9 +74,9 @@ export function EvidenceAndHistory({
                   flexWrap: "wrap"
                 }}
               >
-                <div style={{ fontSize: 13 }}>
-                  <strong>{id}</strong> · {d.type ?? "N/A"} · ₹{(d.amount ?? 0).toLocaleString("en-IN")}
-                  <div style={{ fontSize: 11, color: "var(--ink-subtle)" }}>
+                <div className="tabular-num" style={{ fontSize: 13 }}>
+                  <strong className="mono-code">{id}</strong> · {d.type ?? "N/A"} · ₹{(d.amount ?? 0).toLocaleString("en-IN")}
+                  <div style={{ fontSize: 12, color: "var(--ink-subtle)" }}>
                     Txn: {d.date || "N/A"} · Reversed: {d.reversed}
                     {savedAtMap[id] ? ` · Saved ${savedAtMap[id]}` : ""}
                   </div>

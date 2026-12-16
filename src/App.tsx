@@ -234,10 +234,7 @@ export function App() {
       <header className="topbar no-print">
         <button type="button" className="brand-mark" onClick={() => setStep("home")}>
           <span className="brand-badge">R</span>
-          <span>
-            <span className="brand-name">{t.appTitle}</span>
-            <span className="brand-sub">{t.tagline}</span>
-          </span>
+          <span className="brand-name">{t.appTitle}</span>
         </button>
 
         <div className="topbar-actions">
@@ -264,8 +261,6 @@ export function App() {
           </div>
         </div>
       </header>
-
-      <p className="disclaimer-strip no-print">{t.disclaimer}</p>
 
       <nav className="stepper-nav no-print" aria-label="Claim workflow steps">
         {(
@@ -357,6 +352,10 @@ export function App() {
         onEditDraft={handleEditDraft}
         onOpenLetterForDraft={handleOpenLetterForDraft}
       />
+
+      <footer className="app-footer no-print">
+        <p>{t.disclaimer}</p>
+      </footer>
     </div>
   );
 }

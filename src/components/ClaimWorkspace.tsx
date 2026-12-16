@@ -36,7 +36,7 @@ export function ClaimWorkspace({
     return (
       <section className="panel">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-          <h2 style={{ margin: 0, fontSize: 20 }}>Payment Evidence Intake</h2>
+          <h2 className="section-heading">Payment Evidence Intake</h2>
           <span className="badge-tag">In-Memory Only · Zero Server Storage</span>
         </div>
         <p style={{ color: "var(--ink-muted)", fontSize: 14, marginTop: 6 }}>
@@ -93,8 +93,8 @@ export function ClaimWorkspace({
     <section className="panel">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 20 }}>Confirm Transaction &amp; Reversal Facts</h2>
-          <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--ink-muted)" }}>
+          <h2 className="section-heading">Confirm Transaction &amp; Reversal Facts</h2>
+          <p style={{ margin: "6px 0 0", fontSize: 13.5, color: "var(--ink-muted)" }}>
             Review every field before evaluating statutory TAT eligibility.
           </p>
         </div>
@@ -185,7 +185,7 @@ export function ClaimWorkspace({
           </span>
           <input
             type="text"
-            className="field-input"
+            className="field-input mono-code"
             placeholder="Enter bank reference or UPI UTR"
             value={claim.txnId ?? ""}
             onChange={(e) => onChangeClaim({ ...claim, txnId: e.target.value })}
@@ -222,19 +222,17 @@ export function ClaimWorkspace({
         </label>
       </div>
 
-      <fieldset
-        style={{
-          marginTop: 16,
-          padding: 14,
-          borderRadius: 10,
-          border: "1px solid var(--border-subtle)",
-          background: "var(--bg-surface-alt)"
-        }}
+      <div
+        role="radiogroup"
+        aria-labelledby="reversal-question-label"
+        className="reversal-card"
       >
-        <legend style={{ fontWeight: 700, fontSize: 13, padding: "0 6px" }}>{t.askReversal}</legend>
-        <div style={{ display: "flex", gap: 18, flexWrap: "wrap", fontSize: 14 }}>
+        <div id="reversal-question-label" className="reversal-card-title">
+          {t.askReversal}
+        </div>
+        <div style={{ display: "flex", gap: 20, flexWrap: "wrap", fontSize: 14 }}>
           {(["yes", "no", "unsure"] as ReversalAnswer[]).map((ans) => (
-            <label key={ans} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <label key={ans} style={{ display: "flex", alignItems: "center", gap: 7, cursor: "pointer" }}>
               <input
                 type="radio"
                 name="reversed"
@@ -247,7 +245,7 @@ export function ClaimWorkspace({
         </div>
 
         {claim.reversed === "yes" && (
-          <div style={{ marginTop: 12 }}>
+          <div style={{ marginTop: 4 }}>
             <label className="field-label" style={{ maxWidth: 260 }}>
               <span>Reversal Date (R)</span>
               <input
@@ -259,7 +257,7 @@ export function ClaimWorkspace({
             </label>
           </div>
         )}
-      </fieldset>
+      </div>
 
       <div style={{ display: "flex", gap: 10, marginTop: 18, flexWrap: "wrap" }}>
         <button type="button" className="btn" onClick={onSaveDraft}>

@@ -33,8 +33,8 @@ export function ComplaintCenter({
       <div className="no-print">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: 20 }}>Complaint Letter Center</h2>
-            <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--ink-muted)" }}>
+            <h2 className="section-heading">Complaint Letter Center</h2>
+            <p style={{ margin: "6px 0 0", fontSize: 13.5, color: "var(--ink-muted)" }}>
               {level === "L1_NODAL"
                 ? "Level 1 — Send to your bank's Nodal Officer / Grievance Redressal Cell."
                 : "Level 2 — Escalate via RBI Complaint Management System (cms.rbi.org.in) or 14448 under RB-IOS, 2026."}
