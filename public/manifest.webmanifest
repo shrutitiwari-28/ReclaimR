@@ -1,0 +1,9 @@
+﻿{
+  "name": "ReclaimR — RBI TAT Compensation & Claim Engine",
+  "short_name": "ReclaimR",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "description": "Offline-first RBI TAT failed-payment compensation calculator and complaint packet builder (EN / HI / MR)."
+}

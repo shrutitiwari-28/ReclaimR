@@ -1,0 +1,1738 @@
+=== RECLAIMR FRONTEND SOURCE ===
+
+
+===== src\App.tsx =====
+import { useEffect, useMemo, useRef, useState } from "react";
+import "./styles/tokens.css";
+import en from "./i18n/en.json";
+import hi from "./i18n/hi.json";
+import mr from "./i18n/mr.json";
+import {
+  evaluateClaim,
+  type ClaimInput,
+  type TxnType
+} from "./engine/ruleEngine.ts";
+import {
+  buildComplaintLetter,
+  type EscalationLevel,
+  type LocaleCode
+} from "./engine/complaintLetter.ts";
+import {
+  enqueueExtractionJob,
+  getQueuedExtractionJobs,
+  listDraftClaims,
+  saveDraftClaim
+} from "./engine/offlineQueue.ts";
+import { LandingView } from "./components/LandingView.tsx";
+import { ClaimWorkspace } from "./components/ClaimWorkspace.tsx";
+import { VerificationResults } from "./components/VerificationResults.tsx";
+import { ComplaintCenter } from "./components/ComplaintCenter.tsx";
+import { EvidenceAndHistory } from "./components/EvidenceAndHistory.tsx";
+
+const LOCALES: Record<LocaleCode, Record<string, string>> = { en, hi, mr };
+
+const SPEECH_LANG: Record<LocaleCode, string> = {
+  en: "en-IN",
+  hi: "hi-IN",
+  mr: "mr-IN"
+};
+
+export function App() {
+  const [locale, setLocale] = useState<LocaleCode>("en");
+  const [step, setStep] = useState<"home" | "upload" | "confirm" | "result" | "letter">("home");
+  const [level, setLevel] = useState<EscalationLevel>("L1_NODAL");
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
+  const [queuedCount, setQueuedCount] = useState<number>(0);
+  const [drafts, setDrafts] = useState<Record<string, ClaimInput>>({});
+  const [savedAtMap, setSavedAtMap] = useState<Record<string, string>>({});
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [extracting, setExtracting] = useState<boolean>(false);
+  const [confidenceMap, setConfidenceMap] = useState<Record<string, number>>({});
+  const [extractedFields, setExtractedFields] = useState<Record<string, boolean>>({});
+  const [statusMessage, setStatusMessage] = useState<string>("");
+  const [statusTone, setStatusTone] = useState<"info" | "warn">("info");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [claim, setClaim] = useState<ClaimInput>({
+    type: "UPI_P2P",
+    date: "2026-12-10",
+    amount: 2500,
+    bank: "HDFC Bank",
+    txnId: "",
+    senderDebited: true,
+    beneficiaryCredited: false,
+    unauthorizedFraud: false,
+    reversed: "no",
+    reversalDate: "",
+    compensationCredited: false,
+    asOfDate: "2026-12-16"
+  });
+
+  const t = LOCALES[locale];
+  const evaluation = useMemo(() => evaluateClaim(claim), [claim]);
+  const letter = useMemo(
+    () =>
+      buildComplaintLetter({
+        locale,
+        level,
+        claim,
+        evaluation
+      }),
+    [locale, level, claim, evaluation]
+  );
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+
+    void (async () => {
+      const existingDrafts = await listDraftClaims<ClaimInput>();
+      setDrafts(existingDrafts);
+      const jobs = await getQueuedExtractionJobs();
+      setQueuedCount(jobs.length);
+    })();
+
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
+
+  function setNotice(msg: string, tone: "info" | "warn" = "info") {
+    setStatusMessage(msg);
+    setStatusTone(tone);
+  }
+
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = String(reader.result || "");
+      setPreviewUrl(dataUrl);
+      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
+      if (!base64) return;
+
+      if (!navigator.onLine) {
+        await enqueueExtractionJob({
+          id: `job_${Date.now()}`,
+          imageBase64: base64,
+          mimeType: file.type || "image/png",
+          createdAt: new Date().toISOString()
+        });
+        const jobs = await getQueuedExtractionJobs();
+        setQueuedCount(jobs.length);
+        setNotice("Offline: screenshot queued locally in IndexedDB. Confirm or enter fields below.", "warn");
+        setStep("confirm");
+        return;
+      }
+
+      setExtracting(true);
+      setStatusMessage("");
+      try {
+        const res = await fetch("/api/extract", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            imageBase64: base64,
+            mimeType: file.type || "image/png"
+          })
+        });
+        const data = await res.json();
+        setConfidenceMap(data.confidence ?? {});
+        const detected: Record<string, boolean> = {};
+        if (data.type) detected.type = true;
+        if (data.date) detected.date = true;
+        if (typeof data.amount === "number") detected.amount = true;
+        if (data.bank) detected.bank = true;
+        if (data.txn_id) detected.txnId = true;
+        setExtractedFields(detected);
+
+        setClaim((prev) => ({
+          ...prev,
+          type: (data.type as TxnType | null) ?? prev.type,
+          date: data.date ?? prev.date,
+          amount: typeof data.amount === "number" ? data.amount : prev.amount,
+          bank: data.bank ?? prev.bank,
+          txnId: data.txn_id ?? prev.txnId
+        }));
+        setNotice(
+          data.fallbackToManual
+            ? "Automatic extraction unavailable for all fields — confirm or enter details manually."
+            : "Extracted fields in memory (not stored). Confirm details before calculating.",
+          data.fallbackToManual ? "warn" : "info"
+        );
+      } catch {
+        setNotice("Extraction endpoint unreachable — confirm or enter details manually.", "warn");
+      } finally {
+        setExtracting(false);
+        setStep("confirm");
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleSaveDraft() {
+    const id = claim.txnId?.trim() || `claim_${Date.now()}`;
+    await saveDraftClaim(id, claim);
+    const updated = await listDraftClaims<ClaimInput>();
+    setDrafts(updated);
+    setSavedAtMap((prev) => ({
+      ...prev,
+      [id]: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    }));
+    setNotice(`Saved draft "${id}" to Claim History.`);
+  }
+
+  function handleEditDraft(id: string, draftClaim: ClaimInput) {
+    setClaim({ ...draftClaim });
+    setStep("confirm");
+    setNotice(`Loaded "${id}" for editing.`);
+  }
+
+  function handleOpenLetterForDraft(id: string, draftClaim: ClaimInput) {
+    setClaim({ ...draftClaim });
+    setStep("letter");
+    setNotice(`Prepared complaint letter for "${id}".`);
+  }
+
+  async function handleCopyLetter() {
+    const fullText = `${letter.subject}\n\n${letter.body}`;
+    try {
+      await navigator.clipboard.writeText(fullText);
+      setNotice("Complaint letter copied to clipboard.");
+    } catch {
+      setNotice("Clipboard blocked by browser — select and copy the letter text below.", "warn");
+    }
+  }
+
+  function handleDownloadPdf() {
+    window.print();
+  }
+
+  function speakSummary() {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const spoken =
+      locale === "hi"
+        ? `??????: ${evaluation.status}. ???? ?? ???: ${evaluation.lateDays}. ??? ???????: ${evaluation.compensationInr} ?????.`
+        : locale === "mr"
+          ? `??????: ${evaluation.status}. ????? ????: ${evaluation.lateDays}. ??? ?????: ${evaluation.compensationInr} ?????.`
+          : `Status: ${evaluation.status}. Late days: ${evaluation.lateDays}. Compensation due: ${evaluation.compensationInr} rupees.`;
+    const utter = new SpeechSynthesisUtterance(spoken);
+    utter.lang = SPEECH_LANG[locale];
+    window.speechSynthesis.speak(utter);
+  }
+
+  const mailtoUrl = `mailto:?subject=${encodeURIComponent(letter.subject)}&body=${encodeURIComponent(
+    letter.body
+  )}`;
+
+  return (
+    <div className="app-container">
+      <header className="topbar no-print">
+        <button type="button" className="brand-mark" onClick={() => setStep("home")}>
+          <span className="brand-badge">R</span>
+          <span>
+            <span className="brand-name">{t.appTitle}</span>
+            <span className="brand-sub">{t.tagline}</span>
+          </span>
+        </button>
+
+        <div className="topbar-actions">
+          <span className="status-chip">
+            <span className={`status-dot ${isOnline ? "" : "offline"}`} />
+            {isOnline ? "Online" : "Offline"} · Queue {queuedCount}
+          </span>
+
+          <button type="button" className="btn" onClick={handleSaveDraft}>
+            Save Draft
+          </button>
+
+          <div className="lang-group" aria-label="Interface language">
+            {(["en", "hi", "mr"] as LocaleCode[]).map((code) => (
+              <button
+                key={code}
+                type="button"
+                className={`lang-btn ${locale === code ? "active" : ""}`}
+                onClick={() => setLocale(code)}
+              >
+                {code.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
+      </header>
+
+      <p className="disclaimer-strip no-print">{t.disclaimer}</p>
+
+      <nav className="stepper-nav no-print" aria-label="Claim workflow steps">
+        {(
+          [
+            { key: "upload", num: "1", label: "Upload Evidence" },
+            { key: "confirm", num: "2", label: "Confirm Facts" },
+            { key: "result", num: "3", label: "TAT Result" },
+            { key: "letter", num: "4", label: "Complaint Letter" }
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            className={`step-tab ${step === item.key ? "active" : ""}`}
+            onClick={() => setStep(item.key)}
+          >
+            <span className="step-num">{item.num}</span>
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
+
+      {statusMessage && (
+        <div role="status" className={`notice-banner no-print ${statusTone === "warn" ? "warn" : ""}`}>
+          {statusMessage}
+        </div>
+      )}
+
+      {step === "home" && (
+        <LandingView
+          onStartClaim={() => setStep("upload")}
+          onJumpConfirm={() => setStep("confirm")}
+        />
+      )}
+
+      {(step === "upload" || step === "confirm") && (
+        <ClaimWorkspace
+          mode={step}
+          claim={claim}
+          t={t}
+          previewUrl={previewUrl}
+          extracting={extracting}
+          confidenceMap={confidenceMap}
+          extractedFields={extractedFields}
+          fileInputRef={fileInputRef}
+          onFileChange={handleFileChange}
+          onSkipToConfirm={() => setStep("confirm")}
+          onChangeClaim={(next) => setClaim(next)}
+          onSaveDraft={handleSaveDraft}
+          onEvaluate={() => setStep("result")}
+        />
+      )}
+
+      {step === "result" && (
+        <VerificationResults
+          claim={claim}
+          evaluation={evaluation}
+          speechLang={SPEECH_LANG[locale]}
+          onEditDetails={() => setStep("confirm")}
+          onSpeak={speakSummary}
+          onBuildLetter={() => setStep("letter")}
+        />
+      )}
+
+      {step === "letter" && (
+        <ComplaintCenter
+          locale={locale}
+          level={level}
+          subject={letter.subject}
+          body={letter.body}
+          onChangeLocale={setLocale}
+          onChangeLevel={setLevel}
+          onEditLetterDetails={() => setStep("confirm")}
+          onDownloadPdf={handleDownloadPdf}
+          onCopyLetter={handleCopyLetter}
+          onSaveDraft={handleSaveDraft}
+          mailtoUrl={mailtoUrl}
+        />
+      )}
+
+      <EvidenceAndHistory
+        claim={claim}
+        circular={evaluation.circular}
+        extractedFields={extractedFields}
+        savedAtMap={savedAtMap}
+        drafts={drafts}
+        onEditDraft={handleEditDraft}
+        onOpenLetterForDraft={handleOpenLetterForDraft}
+      />
+    </div>
+  );
+}
+
+export default App;
+
+
+
+===== src\styles\tokens.css =====
+:root {
+  --bg-ivory: #faf8f3;
+  --bg-surface: #ffffff;
+  --bg-surface-alt: #f3efe6;
+  --ink-charcoal: #111614;
+  --ink-muted: #4b5550;
+  --ink-subtle: #6d7772;
+  --border-subtle: #e2ddd2;
+  --border-strong: #c8c1b2;
+  --accent-emerald: #14532d;
+  --accent-emerald-mid: #166534;
+  --accent-lime-soft: #ecfccb;
+  --accent-lime-ink: #365314;
+  --warn-bg: #fefce8;
+  --warn-border: #fde047;
+  --warn-ink: #713f12;
+  --danger-bg: #fef2f2;
+  --danger-border: #fecaca;
+  --danger-ink: #7f1d1d;
+  --shadow-card: 0 1px 2px rgba(17, 22, 20, 0.04), 0 8px 24px -12px rgba(17, 22, 20, 0.08);
+  --ease-fintech: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-ivory);
+  color: var(--ink-charcoal);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app-container {
+  max-width: 1020px;
+  margin: 0 auto;
+  padding: 24px 18px 64px;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+}
+
+.brand-mark {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  padding: 0;
+  text-align: left;
+  color: var(--ink-charcoal);
+}
+
+.brand-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--ink-charcoal);
+  color: #f7fee7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: -0.03em;
+}
+
+.brand-name {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  display: block;
+}
+
+.brand-sub {
+  font-size: 12px;
+  color: var(--ink-muted);
+  display: block;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--bg-surface-alt);
+  color: var(--ink-muted);
+  border: 1px solid var(--border-subtle);
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-emerald-mid);
+}
+
+.status-dot.offline {
+  background: #b45309;
+}
+
+.lang-group {
+  display: inline-flex;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 2px;
+}
+
+.lang-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 180ms var(--ease-fintech), color 180ms var(--ease-fintech);
+}
+
+.lang-btn.active {
+  background: var(--ink-charcoal);
+  color: #faf8f3;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-charcoal);
+  cursor: pointer;
+  text-decoration: none;
+  transition: transform 150ms var(--ease-fintech), background-color 180ms var(--ease-fintech), border-color 180ms var(--ease-fintech);
+}
+
+.btn:hover {
+  background: var(--bg-surface-alt);
+  border-color: var(--ink-muted);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn-primary {
+  background: var(--ink-charcoal);
+  color: #faf8f3;
+  border-color: var(--ink-charcoal);
+}
+
+.btn-primary:hover {
+  background: #1f2925;
+  border-color: #1f2925;
+}
+
+.btn-emerald {
+  background: var(--accent-emerald);
+  color: #f7fee7;
+  border-color: var(--accent-emerald);
+}
+
+.btn-emerald:hover {
+  background: var(--accent-emerald-mid);
+  border-color: var(--accent-emerald-mid);
+}
+
+.disclaimer-strip {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.stepper-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 16px 0 20px;
+}
+
+.step-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: all 180ms var(--ease-fintech);
+}
+
+.step-tab:hover {
+  border-color: var(--border-strong);
+  color: var(--ink-charcoal);
+}
+
+.step-tab.active {
+  background: var(--ink-charcoal);
+  border-color: var(--ink-charcoal);
+  color: #faf8f3;
+}
+
+.step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--bg-surface-alt);
+  color: var(--ink-charcoal);
+  flex-shrink: 0;
+}
+
+.step-tab.active .step-num {
+  background: var(--accent-lime-soft);
+  color: var(--accent-lime-ink);
+}
+
+.panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 24px;
+  box-shadow: var(--shadow-card);
+  animation: panelEnter 240ms var(--ease-fintech);
+}
+
+@keyframes panelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 24px;
+  align-items: center;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent-lime-soft);
+  color: var(--accent-lime-ink);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.hero-title {
+  margin: 12px 0 10px;
+  font-size: clamp(26px, 3.6vw, 38px);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+  color: var(--ink-charcoal);
+}
+
+.hero-copy {
+  margin: 0 0 20px;
+  font-size: 15px;
+  color: var(--ink-muted);
+  max-width: 56ch;
+}
+
+.proof-card {
+  background: var(--ink-charcoal);
+  color: #faf8f3;
+  border-radius: 12px;
+  padding: 18px;
+  border: 1px solid #222b27;
+}
+
+.proof-node {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13px;
+}
+
+.proof-connector {
+  height: 16px;
+  border-left: 1px dashed rgba(190, 242, 100, 0.55);
+  margin-left: 18px;
+}
+
+.three-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 22px;
+}
+
+.mini-card {
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.field-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-charcoal);
+}
+
+.field-input,
+.field-select {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-charcoal);
+  font-size: 14px;
+}
+
+.field-input:focus,
+.field-select:focus {
+  outline: 2px solid var(--accent-emerald-mid);
+  outline-offset: 1px;
+}
+
+.upload-dropzone {
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 12px;
+  padding: 20px;
+  background: var(--bg-surface-alt);
+  transition: border-color 180ms var(--ease-fintech), background-color 180ms var(--ease-fintech);
+}
+
+.upload-dropzone:hover {
+  border-color: var(--accent-emerald-mid);
+}
+
+.amount-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.amount-box {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+}
+
+.amount-box.highlight {
+  background: var(--accent-lime-soft);
+  border-color: #bef264;
+}
+
+.amount-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.amount-value {
+  margin-top: 4px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink-charcoal);
+  transition: color 180ms var(--ease-fintech);
+}
+
+.timeline-track {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.timeline-milestone {
+  padding: 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.timeline-milestone.breached {
+  border-color: #fca5a5;
+  background: #fff5f5;
+}
+
+.badge-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--bg-surface-alt);
+  color: var(--ink-muted);
+}
+
+.badge-confirmed {
+  background: var(--accent-lime-soft);
+  color: var(--accent-lime-ink);
+}
+
+.letter-sheet {
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 24px;
+  background: #ffffff;
+  color: #111614;
+  text-align: left;
+}
+
+.letter-subject-line {
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 14px;
+  text-align: left;
+}
+
+.letter-body-pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #111614;
+  text-align: left;
+}
+
+.secondary-sections {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin-top: 20px;
+}
+
+.notice-banner {
+  padding: 11px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  margin-bottom: 16px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.notice-banner.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-ink);
+}
+
+@media (max-width: 780px) {
+  .hero-grid,
+  .secondary-sections {
+    grid-template-columns: 1fr;
+  }
+  .stepper-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .form-grid,
+  .three-steps,
+  .amount-row,
+  .timeline-track {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body,
+  .app-container {
+    background: #ffffff !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .letter-sheet {
+    display: block !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    text-align: left !important;
+  }
+  .letter-subject-line,
+  .letter-body-pre {
+    text-align: left !important;
+    color: #000000 !important;
+    font-family: "Georgia", "Times New Roman", serif !important;
+    font-size: 12pt !important;
+    line-height: 1.65 !important;
+  }
+}
+
+
+
+===== src\components\LandingView.tsx =====
+import rulesData from "../data/rules.json" with { type: "json" };
+import { IconArrowRight, IconShield } from "./Icons";
+
+interface LandingViewProps {
+  onStartClaim: () => void;
+  onJumpConfirm: () => void;
+}
+
+export function LandingView({ onStartClaim, onJumpConfirm }: LandingViewProps) {
+  return (
+    <section className="panel">
+      <div className="hero-grid">
+        <div>
+          <span className="eyebrow">
+            <IconShield size={13} />
+            Deterministic RBI TAT Verification
+          </span>
+          <h1 className="hero-title">
+            Verify failed-payment delays and build statutory claim packets.
+          </h1>
+          <p className="hero-copy">
+            ReclaimR checks failed UPI, IMPS, merchant, ATM, and card transactions against RBI
+            Turnaround Time rules, computes calendar-day compensation without guessing missing
+            facts, and prepares Level 1 Nodal Officer and Level 2 RBI Ombudsman letters.
+          </p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-emerald" onClick={onStartClaim}>
+              Start a Claim
+              <IconArrowRight size={15} />
+            </button>
+            <button type="button" className="btn" onClick={onJumpConfirm}>
+              Enter Transaction Manually
+            </button>
+          </div>
+          <p style={{ margin: "14px 0 0", fontSize: 12, color: "var(--ink-subtle)" }}>
+            Rule source: <strong>{rulesData.circular}</strong> · Escalation: {rulesData.ombudsmanScheme}
+          </p>
+        </div>
+
+        <aside className="proof-card" aria-label="Transaction to compensation proof flow">
+          <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "#bef264", fontWeight: 700, marginBottom: 10 }}>
+            Statutory Proof Sequence
+          </div>
+          <div className="proof-node">
+            <div>
+              <strong>01 · Debit Recorded (T)</strong>
+              <div style={{ fontSize: 11, color: "#cbd5e1" }}>Sender debited, credit/reversal pending</div>
+            </div>
+            <span style={{ fontSize: 12, color: "#e2e8f0" }}>Day 0</span>
+          </div>
+          <div className="proof-connector" />
+          <div className="proof-node">
+            <div>
+              <strong>02 · Prescribed TAT Window</strong>
+              <div style={{ fontSize: 11, color: "#cbd5e1" }}>T+1 day (UPI P2P / IMPS) · T+5 days (Merchant / ATM / Card)</div>
+            </div>
+            <span style={{ fontSize: 12, color: "#e2e8f0" }}>Calendar</span>
+          </div>
+          <div className="proof-connector" />
+          <div className="proof-node" style={{ borderColor: "rgba(190, 242, 100, 0.45)" }}>
+            <div>
+              <strong>03 · Delay &amp; ?100/Day Rate</strong>
+              <div style={{ fontSize: 11, color: "#cbd5e1" }}>Overdue days × ?100 + L1/L2 complaint packet</div>
+            </div>
+            <span style={{ fontSize: 12, fontWeight: 700, color: "#bef264" }}>?100/d</span>
+          </div>
+        </aside>
+      </div>
+
+      <div className="three-steps">
+        <div className="mini-card">
+          <div style={{ fontSize: 12, fontWeight: 700, color: "var(--accent-emerald)" }}>STEP 01</div>
+          <strong style={{ display: "block", margin: "4px 0" }}>Attach or Enter Proof</strong>
+          <p style={{ margin: 0, fontSize: 13, color: "var(--ink-muted)" }}>
+            Upload a payment screenshot processed in memory or enter debit, reversal, and date facts directly.
+          </p>
+        </div>
+        <div className="mini-card">
+          <div style={{ fontSize: 12, fontWeight: 700, color: "var(--accent-emerald)" }}>STEP 02</div>
+          <strong style={{ display: "block", margin: "4px 0" }}>Evaluate TAT &amp; Refusals</strong>
+          <p style={{ margin: 0, fontSize: 13, color: "var(--ink-muted)" }}>
+            Exact calendar-day calculation with explicit refusal states when evidence is incomplete or out of scope.
+          </p>
+        </div>
+        <div className="mini-card">
+          <div style={{ fontSize: 12, fontWeight: 700, color: "var(--accent-emerald)" }}>STEP 03</div>
+          <strong style={{ display: "block", margin: "4px 0" }}>Export Claim Packet</strong>
+          <p style={{ margin: 0, fontSize: 13, color: "var(--ink-muted)" }}>
+            Generate Level 1 bank or Level 2 RBI Ombudsman letters in English, Hindi, or Marathi with PDF export.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+
+
+===== src\components\ClaimWorkspace.tsx =====
+import type { ClaimInput, ReversalAnswer, TxnType } from "../engine/ruleEngine.ts";
+import { IconArrowRight, IconUpload } from "./Icons";
+
+interface ClaimWorkspaceProps {
+  mode: "upload" | "confirm";
+  claim: ClaimInput;
+  t: Record<string, string>;
+  previewUrl: string | null;
+  extracting: boolean;
+  confidenceMap: Record<string, number>;
+  extractedFields: Record<string, boolean>;
+  fileInputRef: React.RefObject<HTMLInputElement | null>;
+  onFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onSkipToConfirm: () => void;
+  onChangeClaim: (updated: ClaimInput) => void;
+  onSaveDraft: () => void;
+  onEvaluate: () => void;
+}
+
+export function ClaimWorkspace({
+  mode,
+  claim,
+  t,
+  previewUrl,
+  extracting,
+  confidenceMap,
+  extractedFields,
+  fileInputRef,
+  onFileChange,
+  onSkipToConfirm,
+  onChangeClaim,
+  onSaveDraft,
+  onEvaluate
+}: ClaimWorkspaceProps) {
+  if (mode === "upload") {
+    return (
+      <section className="panel">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+          <h2 style={{ margin: 0, fontSize: 20 }}>Payment Evidence Intake</h2>
+          <span className="badge-tag">In-Memory Only · Zero Server Storage</span>
+        </div>
+        <p style={{ color: "var(--ink-muted)", fontSize: 14, marginTop: 6 }}>
+          Select a failed UPI, IMPS, merchant, ATM, or card screenshot to extract candidate fields,
+          or proceed straight to manual entry.
+        </p>
+
+        <div className="upload-dropzone">
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+            <IconUpload size={18} />
+            <strong>Upload Transaction Screenshot (PNG / JPG / WEBP)</strong>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={onFileChange}
+          />
+          {extracting && (
+            <p style={{ margin: "10px 0 0", fontSize: 13, fontWeight: 600 }}>
+              Analyzing screenshot in memory...
+            </p>
+          )}
+          {previewUrl && (
+            <div style={{ marginTop: 14 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+                Local Preview (not uploaded to persistent storage):
+              </div>
+              <img
+                src={previewUrl}
+                alt="Uploaded payment screenshot preview"
+                style={{
+                  maxHeight: 220,
+                  maxWidth: "100%",
+                  borderRadius: 8,
+                  border: "1px solid var(--border-subtle)"
+                }}
+              />
+            </div>
+          )}
+        </div>
+
+        <div style={{ marginTop: 16, display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <button type="button" className="btn btn-primary" onClick={onSkipToConfirm}>
+            Continue to Fact Confirmation
+            <IconArrowRight size={15} />
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="panel">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: 20 }}>Confirm Transaction &amp; Reversal Facts</h2>
+          <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--ink-muted)" }}>
+            Review every field before evaluating statutory TAT eligibility.
+          </p>
+        </div>
+        {previewUrl && (
+          <img
+            src={previewUrl}
+            alt="Attached receipt thumbnail"
+            style={{ width: 48, height: 48, objectFit: "cover", borderRadius: 6, border: "1px solid var(--border-subtle)" }}
+          />
+        )}
+      </div>
+
+      <div className="form-grid">
+        <label className="field-label">
+          <span>
+            Bank / PSP Name{" "}
+            <span className={`badge-tag ${extractedFields.bank ? "" : "badge-confirmed"}`}>
+              {extractedFields.bank ? "Extracted" : "Confirmed"}
+            </span>
+          </span>
+          <input
+            type="text"
+            className="field-input"
+            value={claim.bank ?? ""}
+            onChange={(e) => onChangeClaim({ ...claim, bank: e.target.value })}
+          />
+        </label>
+
+        <label className="field-label">
+          <span>
+            Payment Channel{" "}
+            <span className={`badge-tag ${extractedFields.type ? "" : "badge-confirmed"}`}>
+              {extractedFields.type ? "Extracted" : "Confirmed"}
+              {confidenceMap.type !== undefined ? ` · ${Math.round(confidenceMap.type * 100)}%` : ""}
+            </span>
+          </span>
+          <select
+            className="field-select"
+            value={claim.type ?? "UPI_P2P"}
+            onChange={(e) => onChangeClaim({ ...claim, type: e.target.value as TxnType })}
+          >
+            <option value="UPI_P2P">UPI_P2P (T+1 calendar day)</option>
+            <option value="IMPS">IMPS (T+1 calendar day)</option>
+            <option value="UPI_MERCHANT">UPI_MERCHANT (T+5 calendar days)</option>
+            <option value="ATM">ATM (T+5 calendar days)</option>
+            <option value="CARD">CARD (T+5 calendar days)</option>
+          </select>
+        </label>
+
+        <label className="field-label">
+          <span>
+            Transaction Date (T){" "}
+            <span className={`badge-tag ${extractedFields.date ? "" : "badge-confirmed"}`}>
+              {extractedFields.date ? "Extracted" : "Confirmed"}
+              {confidenceMap.date !== undefined ? ` · ${Math.round(confidenceMap.date * 100)}%` : ""}
+            </span>
+          </span>
+          <input
+            type="date"
+            className="field-input"
+            value={claim.date ?? ""}
+            onChange={(e) => onChangeClaim({ ...claim, date: e.target.value })}
+          />
+        </label>
+
+        <label className="field-label">
+          <span>
+            Transaction Amount (INR){" "}
+            <span className={`badge-tag ${extractedFields.amount ? "" : "badge-confirmed"}`}>
+              {extractedFields.amount ? "Extracted" : "Confirmed"}
+            </span>
+          </span>
+          <input
+            type="number"
+            min={0}
+            className="field-input"
+            value={claim.amount ?? ""}
+            onChange={(e) => onChangeClaim({ ...claim, amount: Number(e.target.value) })}
+          />
+        </label>
+
+        <label className="field-label" style={{ gridColumn: "1 / -1" }}>
+          <span>
+            Transaction ID / UTR{" "}
+            <span className={`badge-tag ${extractedFields.txnId ? "" : "badge-confirmed"}`}>
+              {extractedFields.txnId ? "Extracted" : "Confirmed"}
+            </span>
+          </span>
+          <input
+            type="text"
+            className="field-input"
+            placeholder="Enter bank reference or UPI UTR"
+            value={claim.txnId ?? ""}
+            onChange={(e) => onChangeClaim({ ...claim, txnId: e.target.value })}
+          />
+        </label>
+      </div>
+
+      <div style={{ display: "grid", gap: 10, marginTop: 16, fontSize: 14 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <input
+            type="checkbox"
+            checked={Boolean(claim.senderDebited)}
+            onChange={(e) => onChangeClaim({ ...claim, senderDebited: e.target.checked })}
+          />
+          Sender account was debited
+        </label>
+
+        <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <input
+            type="checkbox"
+            checked={Boolean(claim.beneficiaryCredited)}
+            onChange={(e) => onChangeClaim({ ...claim, beneficiaryCredited: e.target.checked })}
+          />
+          Beneficiary or merchant account was already credited
+        </label>
+
+        <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <input
+            type="checkbox"
+            checked={Boolean(claim.unauthorizedFraud)}
+            onChange={(e) => onChangeClaim({ ...claim, unauthorizedFraud: e.target.checked })}
+          />
+          Unauthorized or fraud dispute (outside TAT circular scope)
+        </label>
+      </div>
+
+      <fieldset
+        style={{
+          marginTop: 16,
+          padding: 14,
+          borderRadius: 10,
+          border: "1px solid var(--border-subtle)",
+          background: "var(--bg-surface-alt)"
+        }}
+      >
+        <legend style={{ fontWeight: 700, fontSize: 13, padding: "0 6px" }}>{t.askReversal}</legend>
+        <div style={{ display: "flex", gap: 18, flexWrap: "wrap", fontSize: 14 }}>
+          {(["yes", "no", "unsure"] as ReversalAnswer[]).map((ans) => (
+            <label key={ans} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <input
+                type="radio"
+                name="reversed"
+                checked={claim.reversed === ans}
+                onChange={() => onChangeClaim({ ...claim, reversed: ans })}
+              />
+              {ans === "yes" ? t.reversedYes : ans === "no" ? t.reversedNo : t.reversedUnsure}
+            </label>
+          ))}
+        </div>
+
+        {claim.reversed === "yes" && (
+          <div style={{ marginTop: 12 }}>
+            <label className="field-label" style={{ maxWidth: 260 }}>
+              <span>Reversal Date (R)</span>
+              <input
+                type="date"
+                className="field-input"
+                value={claim.reversalDate ?? ""}
+                onChange={(e) => onChangeClaim({ ...claim, reversalDate: e.target.value })}
+              />
+            </label>
+          </div>
+        )}
+      </fieldset>
+
+      <div style={{ display: "flex", gap: 10, marginTop: 18, flexWrap: "wrap" }}>
+        <button type="button" className="btn" onClick={onSaveDraft}>
+          Save Draft to Ledger
+        </button>
+        <button type="button" className="btn btn-emerald" onClick={onEvaluate}>
+          Evaluate TAT Claim
+          <IconArrowRight size={15} />
+        </button>
+      </div>
+    </section>
+  );
+}
+
+
+
+===== src\components\VerificationResults.tsx =====
+import { useState } from "react";
+import rulesData from "../data/rules.json" with { type: "json" };
+import type { ClaimEvaluation, ClaimInput } from "../engine/ruleEngine.ts";
+import { IconArrowRight, IconEdit, IconSpeaker } from "./Icons";
+
+interface VerificationResultsProps {
+  claim: ClaimInput;
+  evaluation: ClaimEvaluation;
+  speechLang: string;
+  onEditDetails: () => void;
+  onSpeak: () => void;
+  onBuildLetter: () => void;
+}
+
+export function VerificationResults({
+  claim,
+  evaluation,
+  speechLang,
+  onEditDetails,
+  onSpeak,
+  onBuildLetter
+}: VerificationResultsProps) {
+  const [showRuleBasis, setShowRuleBasis] = useState(false);
+
+  const originalAmount = claim.amount ?? 0;
+  const reversedDisplay =
+    claim.reversed === "yes"
+      ? `Reversed (${claim.reversalDate || "date pending"})`
+      : claim.reversed === "no"
+        ? "Not Reversed"
+        : "Unconfirmed";
+
+  return (
+    <section className="panel">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+        <div>
+          <span className="badge-tag badge-confirmed">{evaluation.status}</span>
+          <h2 style={{ margin: "6px 0 0", fontSize: 20 }}>Statutory TAT Verification</h2>
+        </div>
+        <span style={{ fontSize: 12, color: "var(--ink-muted)" }}>{evaluation.circular}</span>
+      </div>
+
+      <div className="amount-row">
+        <div className="amount-box">
+          <div className="amount-label">Original Transaction Amount</div>
+          <div className="amount-value">?{originalAmount.toLocaleString("en-IN")}</div>
+          <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 4 }}>
+            Confirmed principal input
+          </div>
+        </div>
+
+        <div className="amount-box">
+          <div className="amount-label">Reversal Status</div>
+          <div className="amount-value" style={{ fontSize: 17 }}>
+            {reversedDisplay}
+          </div>
+          <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 4 }}>
+            User-confirmed state
+          </div>
+        </div>
+
+        <div className="amount-box highlight">
+          <div className="amount-label">Possible Compensation (?100/Day)</div>
+          <div className="amount-value">?{evaluation.compensationInr.toLocaleString("en-IN")}</div>
+          <div style={{ fontSize: 12, color: "var(--accent-lime-ink)", marginTop: 4 }}>
+            {evaluation.lateDays} overdue calendar day(s)
+          </div>
+        </div>
+      </div>
+
+      <div className="timeline-track" aria-label="Transaction and TAT timeline">
+        <div className="timeline-milestone">
+          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-subtle)" }}>TRANSACTION DATE (T)</div>
+          <div style={{ fontSize: 15, fontWeight: 700, marginTop: 3 }}>{claim.date || "Not set"}</div>
+          <div style={{ fontSize: 12, color: "var(--ink-muted)" }}>Channel: {claim.type || "N/A"}</div>
+        </div>
+
+        <div className="timeline-milestone">
+          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-subtle)" }}>STATUTORY TAT DEADLINE</div>
+          <div style={{ fontSize: 15, fontWeight: 700, marginTop: 3 }}>{evaluation.deadline || "N/A"}</div>
+          <div style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+            Window: {evaluation.tatDays !== null ? `T+${evaluation.tatDays} calendar day(s)` : "Not applicable"}
+          </div>
+        </div>
+
+        <div className={`timeline-milestone ${evaluation.lateDays > 0 ? "breached" : ""}`}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-subtle)" }}>CALCULATION END DATE</div>
+          <div style={{ fontSize: 15, fontWeight: 700, marginTop: 3 }}>
+            {evaluation.calculationEndDate || "N/A"}
+          </div>
+          <div style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+            Overdue days: {evaluation.lateDays}
+          </div>
+        </div>
+      </div>
+
+      <div className="mini-card" style={{ marginBottom: 14 }}>
+        <strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>
+          Calculation Breakdown &amp; Confirmed vs. Estimated Facts
+        </strong>
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: "var(--ink-muted)" }}>
+          {evaluation.assumptions.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+          {evaluation.missingFields.length > 0 && (
+            <li style={{ color: "var(--danger-ink)", fontWeight: 600 }}>
+              Required fields missing or unconfirmed: {evaluation.missingFields.join(", ")}
+            </li>
+          )}
+        </ul>
+      </div>
+
+      <div style={{ marginBottom: 16 }}>
+        <button
+          type="button"
+          className="btn"
+          style={{ padding: "6px 11px", fontSize: 12 }}
+          onClick={() => setShowRuleBasis((prev) => !prev)}
+        >
+          {showRuleBasis ? "Hide RBI Rule Reference" : "Expand RBI Rule Reference"}
+        </button>
+        {showRuleBasis && (
+          <div className="mini-card" style={{ marginTop: 10, fontSize: 13, color: "var(--ink-muted)" }}>
+            <div><strong>Circular:</strong> {rulesData.circular} (dated {rulesData.circularDate})</div>
+            <div><strong>Day Basis:</strong> Calendar days · <strong>Rate:</strong> ?{rulesData.compensationPerDayInr}/day</div>
+            <div><strong>Ombudsman Scheme:</strong> {rulesData.ombudsmanScheme}</div>
+          </div>
+        )}
+      </div>
+
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <button type="button" className="btn" onClick={onEditDetails}>
+          <IconEdit size={14} />
+          Edit Details
+        </button>
+        <button type="button" className="btn" onClick={onSpeak}>
+          <IconSpeaker size={14} />
+          Read Aloud ({speechLang})
+        </button>
+        <button type="button" className="btn btn-emerald" onClick={onBuildLetter}>
+          Generate Complaint Letter
+          <IconArrowRight size={15} />
+        </button>
+      </div>
+    </section>
+  );
+}
+
+
+
+===== src\components\ComplaintCenter.tsx =====
+import type { EscalationLevel, LocaleCode } from "../engine/complaintLetter.ts";
+import { IconDocument, IconEdit } from "./Icons";
+
+interface ComplaintCenterProps {
+  locale: LocaleCode;
+  level: EscalationLevel;
+  subject: string;
+  body: string;
+  onChangeLocale: (loc: LocaleCode) => void;
+  onChangeLevel: (lvl: EscalationLevel) => void;
+  onEditLetterDetails: () => void;
+  onDownloadPdf: () => void;
+  onCopyLetter: () => void;
+  onSaveDraft: () => void;
+  mailtoUrl: string;
+}
+
+export function ComplaintCenter({
+  locale,
+  level,
+  subject,
+  body,
+  onChangeLocale,
+  onChangeLevel,
+  onEditLetterDetails,
+  onDownloadPdf,
+  onCopyLetter,
+  onSaveDraft,
+  mailtoUrl
+}: ComplaintCenterProps) {
+  return (
+    <section className="panel">
+      <div className="no-print">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: 20 }}>Complaint Letter Center</h2>
+            <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--ink-muted)" }}>
+              {level === "L1_NODAL"
+                ? "Level 1 — Send to your bank's Nodal Officer / Grievance Redressal Cell."
+                : "Level 2 — Escalate via RBI Complaint Management System (cms.rbi.org.in) or 14448 under RB-IOS, 2026."}
+            </p>
+          </div>
+          <div className="lang-group" aria-label="Letter language">
+            {(
+              [
+                { code: "en", label: "English" },
+                { code: "hi", label: "??????" },
+                { code: "mr", label: "?????" }
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.code}
+                type="button"
+                className={`lang-btn ${locale === item.code ? "active" : ""}`}
+                onClick={() => onChangeLocale(item.code)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 8, margin: "14px 0", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={`btn ${level === "L1_NODAL" ? "btn-primary" : ""}`}
+            onClick={() => onChangeLevel("L1_NODAL")}
+          >
+            Level 1: Bank Nodal Officer
+          </button>
+          <button
+            type="button"
+            className={`btn ${level === "L2_OMBUDSMAN" ? "btn-primary" : ""}`}
+            onClick={() => onChangeLevel("L2_OMBUDSMAN")}
+          >
+            Level 2: RBI Ombudsman
+          </button>
+        </div>
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
+          <button type="button" className="btn" onClick={onEditLetterDetails}>
+            <IconEdit size={14} />
+            Edit Letter Details
+          </button>
+          <button type="button" className="btn btn-emerald" onClick={onDownloadPdf}>
+            <IconDocument size={14} />
+            Download / Print PDF
+          </button>
+          <button type="button" className="btn" onClick={onCopyLetter}>
+            Copy Letter
+          </button>
+          <button type="button" className="btn" onClick={onSaveDraft}>
+            Save Draft
+          </button>
+          <a className="btn" href={mailtoUrl}>
+            Open Email Client
+          </a>
+        </div>
+      </div>
+
+      <article id="printable-complaint-letter" className="letter-sheet">
+        <div className="letter-subject-line">
+          <strong>Subject:</strong> {subject}
+        </div>
+        <pre className="letter-body-pre">{body}</pre>
+      </article>
+    </section>
+  );
+}
+
+
+
+===== src\components\EvidenceAndHistory.tsx =====
+import type { ClaimInput } from "../engine/ruleEngine.ts";
+import { IconEdit } from "./Icons";
+
+interface EvidenceAndHistoryProps {
+  claim: ClaimInput;
+  circular: string;
+  extractedFields: Record<string, boolean>;
+  savedAtMap: Record<string, string>;
+  drafts: Record<string, ClaimInput>;
+  onEditDraft: (id: string, draft: ClaimInput) => void;
+  onOpenLetterForDraft: (id: string, draft: ClaimInput) => void;
+}
+
+export function EvidenceAndHistory({
+  claim,
+  circular,
+  extractedFields,
+  savedAtMap,
+  drafts,
+  onEditDraft,
+  onOpenLetterForDraft
+}: EvidenceAndHistoryProps) {
+  const draftEntries = Object.entries(drafts);
+
+  return (
+    <div className="secondary-sections no-print">
+      <section className="panel" style={{ padding: 18 }}>
+        <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>Evidence Ledger</h3>
+        <p style={{ margin: "0 0 12px", fontSize: 12, color: "var(--ink-muted)" }}>
+          Rule: <strong>{circular}</strong> · Calendar-day basis
+        </p>
+        <div style={{ display: "grid", gap: 8, fontSize: 13 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span>Channel &amp; Date ({claim.type || "N/A"} · {claim.date || "unset"})</span>
+            <span className={`badge-tag ${extractedFields.date ? "" : "badge-confirmed"}`}>
+              {extractedFields.date ? "Extracted" : "User-Confirmed"}
+            </span>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span>Amount (?{(claim.amount ?? 0).toLocaleString("en-IN")})</span>
+            <span className={`badge-tag ${extractedFields.amount ? "" : "badge-confirmed"}`}>
+              {extractedFields.amount ? "Extracted" : "User-Confirmed"}
+            </span>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span>Reversal ({claim.reversed})</span>
+            <span className="badge-tag badge-confirmed">User-Confirmed</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="panel" style={{ padding: 18 }}>
+        <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>
+          Claim History ({draftEntries.length})
+        </h3>
+        {draftEntries.length === 0 ? (
+          <p style={{ margin: 0, fontSize: 13, color: "var(--ink-muted)" }}>
+            No saved claims in IndexedDB yet. Save a draft to track status and reopen letters.
+          </p>
+        ) : (
+          <div style={{ display: "grid", gap: 10 }}>
+            {draftEntries.map(([id, d]) => (
+              <div
+                key={id}
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 9,
+                  border: "1px solid var(--border-subtle)",
+                  background: "var(--bg-surface-alt)",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                  flexWrap: "wrap"
+                }}
+              >
+                <div style={{ fontSize: 13 }}>
+                  <strong>{id}</strong> · {d.type ?? "N/A"} · ?{(d.amount ?? 0).toLocaleString("en-IN")}
+                  <div style={{ fontSize: 11, color: "var(--ink-subtle)" }}>
+                    Txn: {d.date || "N/A"} · Reversed: {d.reversed}
+                    {savedAtMap[id] ? ` · Saved ${savedAtMap[id]}` : ""}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: "5px 9px", fontSize: 12 }}
+                    onClick={() => onEditDraft(id, d)}
+                  >
+                    <IconEdit size={13} />
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: "5px 9px", fontSize: 12 }}
+                    onClick={() => onOpenLetterForDraft(id, d)}
+                  >
+                    Letter
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+
+
+===== package.json =====
+{
+    "name": "reclaimr",
+    "private": true,
+    "version": "0.0.0",
+    "type": "module",
+    "scripts": {
+        "dev": "vite",
+        "build": "tsc -b && vite build",
+        "lint": "oxlint",
+        "preview": "vite preview"
+    },
+    "dependencies": {
+        "idb-keyval": "^6.3.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1"
+    },
+    "devDependencies": {
+        "@types/node": "^26.6.12",
+        "@types/react": "^19.3.3",
+        "@types/react-dom": "^19.3.0",
+        "@vitejs/devtools": "^0.9.2",
+        "@vitejs/devtools-rolldown": "^0.9.2",
+        "@vitejs/devtools-vite": "^0.9.2",
+        "@vitejs/plugin-react": "^4.4.1",
+        "oxlint": "^1.97.0",
+        "typescript": "~7.0.2",
+        "vite": "^6.3.5",
+        "vite-plugin-pwa": "^0.21.2",
+        "vitest": "^3.2.7"
+    }
+}
+

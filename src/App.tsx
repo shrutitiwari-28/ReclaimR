@@ -1,11 +1,11 @@
 ﻿import { useEffect, useMemo, useRef, useState } from "react";
+import "./styles/tokens.css";
 import en from "./i18n/en.json";
 import hi from "./i18n/hi.json";
 import mr from "./i18n/mr.json";
 import {
   evaluateClaim,
   type ClaimInput,
-  type ReversalAnswer,
   type TxnType
 } from "./engine/ruleEngine.ts";
 import {
@@ -19,6 +19,11 @@ import {
   listDraftClaims,
   saveDraftClaim
 } from "./engine/offlineQueue.ts";
+import { LandingView } from "./components/LandingView.tsx";
+import { ClaimWorkspace } from "./components/ClaimWorkspace.tsx";
+import { VerificationResults } from "./components/VerificationResults.tsx";
+import { ComplaintCenter } from "./components/ComplaintCenter.tsx";
+import { EvidenceAndHistory } from "./components/EvidenceAndHistory.tsx";
 
 const LOCALES: Record<LocaleCode, Record<string, string>> = { en, hi, mr };
 
@@ -30,16 +35,20 @@ const SPEECH_LANG: Record<LocaleCode, string> = {
 
 export function App() {
   const [locale, setLocale] = useState<LocaleCode>("en");
-  const [step, setStep] = useState<"upload" | "confirm" | "result" | "letter">("upload");
+  const [step, setStep] = useState<"home" | "upload" | "confirm" | "result" | "letter">("home");
   const [level, setLevel] = useState<EscalationLevel>("L1_NODAL");
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
   const [queuedCount, setQueuedCount] = useState<number>(0);
   const [drafts, setDrafts] = useState<Record<string, ClaimInput>>({});
+  const [savedAtMap, setSavedAtMap] = useState<Record<string, string>>({});
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [extracting, setExtracting] = useState<boolean>(false);
   const [confidenceMap, setConfidenceMap] = useState<Record<string, number>>({});
+  const [extractedFields, setExtractedFields] = useState<Record<string, boolean>>({});
   const [statusMessage, setStatusMessage] = useState<string>("");
+  const [statusTone, setStatusTone] = useState<"info" | "warn">("info");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [claim, setClaim] = useState<ClaimInput>({
@@ -89,6 +98,11 @@ export function App() {
     };
   }, []);
 
+  function setNotice(msg: string, tone: "info" | "warn" = "info") {
+    setStatusMessage(msg);
+    setStatusTone(tone);
+  }
+
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -96,6 +110,7 @@ export function App() {
     const reader = new FileReader();
     reader.onload = async () => {
       const dataUrl = String(reader.result || "");
+      setPreviewUrl(dataUrl);
       const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
       if (!base64) return;
 
@@ -108,7 +123,7 @@ export function App() {
         });
         const jobs = await getQueuedExtractionJobs();
         setQueuedCount(jobs.length);
-        setStatusMessage("Offline: queued screenshot in IndexedDB or enter fields manually.");
+        setNotice("Offline: screenshot queued locally in IndexedDB. Confirm or enter fields below.", "warn");
         setStep("confirm");
         return;
       }
@@ -126,6 +141,14 @@ export function App() {
         });
         const data = await res.json();
         setConfidenceMap(data.confidence ?? {});
+        const detected: Record<string, boolean> = {};
+        if (data.type) detected.type = true;
+        if (data.date) detected.date = true;
+        if (typeof data.amount === "number") detected.amount = true;
+        if (data.bank) detected.bank = true;
+        if (data.txn_id) detected.txnId = true;
+        setExtractedFields(detected);
+
         setClaim((prev) => ({
           ...prev,
           type: (data.type as TxnType | null) ?? prev.type,
@@ -134,13 +157,14 @@ export function App() {
           bank: data.bank ?? prev.bank,
           txnId: data.txn_id ?? prev.txnId
         }));
-        setStatusMessage(
+        setNotice(
           data.fallbackToManual
-            ? "Could not auto-extract all fields — please confirm or enter manually."
-            : "Extracted fields in memory (not stored). Confirm details below."
+            ? "Automatic extraction unavailable for all fields — confirm or enter details manually."
+            : "Extracted fields in memory (not stored). Confirm details before calculating.",
+          data.fallbackToManual ? "warn" : "info"
         );
       } catch {
-        setStatusMessage("Extraction unavailable — confirm or enter details manually.");
+        setNotice("Extraction endpoint unreachable — confirm or enter details manually.", "warn");
       } finally {
         setExtracting(false);
         setStep("confirm");
@@ -154,7 +178,37 @@ export function App() {
     await saveDraftClaim(id, claim);
     const updated = await listDraftClaims<ClaimInput>();
     setDrafts(updated);
-    setStatusMessage(`Saved draft "${id}" to local IndexedDB ledger.`);
+    setSavedAtMap((prev) => ({
+      ...prev,
+      [id]: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    }));
+    setNotice(`Saved draft "${id}" to Claim History.`);
+  }
+
+  function handleEditDraft(id: string, draftClaim: ClaimInput) {
+    setClaim({ ...draftClaim });
+    setStep("confirm");
+    setNotice(`Loaded "${id}" for editing.`);
+  }
+
+  function handleOpenLetterForDraft(id: string, draftClaim: ClaimInput) {
+    setClaim({ ...draftClaim });
+    setStep("letter");
+    setNotice(`Prepared complaint letter for "${id}".`);
+  }
+
+  async function handleCopyLetter() {
+    const fullText = `${letter.subject}\n\n${letter.body}`;
+    try {
+      await navigator.clipboard.writeText(fullText);
+      setNotice("Complaint letter copied to clipboard.");
+    } catch {
+      setNotice("Clipboard blocked by browser — select and copy the letter text below.", "warn");
+    }
+  }
+
+  function handleDownloadPdf() {
+    window.print();
   }
 
   function speakSummary() {
@@ -171,242 +225,141 @@ export function App() {
     window.speechSynthesis.speak(utter);
   }
 
-  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(
-    `${letter.subject}\n\n${letter.body}`
-  )}`;
   const mailtoUrl = `mailto:?subject=${encodeURIComponent(letter.subject)}&body=${encodeURIComponent(
     letter.body
   )}`;
 
   return (
-    <main style={{ maxWidth: 820, margin: "0 auto", padding: 20, fontFamily: "system-ui, sans-serif" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <div>
-          <h1 style={{ margin: 0 }}>{t.appTitle}</h1>
-          <p style={{ margin: "4px 0 0", opacity: 0.8 }}>{t.tagline}</p>
-        </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <span>{isOnline ? "Online" : "Offline"} · Queue: {queuedCount}</span>
-          {(["en", "hi", "mr"] as LocaleCode[]).map((code) => (
-            <button
-              key={code}
-              type="button"
-              onClick={() => setLocale(code)}
-              style={{ fontWeight: locale === code ? 700 : 400 }}
-            >
-              {code.toUpperCase()}
-            </button>
-          ))}
+    <div className="app-container">
+      <header className="topbar no-print">
+        <button type="button" className="brand-mark" onClick={() => setStep("home")}>
+          <span className="brand-badge">R</span>
+          <span>
+            <span className="brand-name">{t.appTitle}</span>
+            <span className="brand-sub">{t.tagline}</span>
+          </span>
+        </button>
+
+        <div className="topbar-actions">
+          <span className="status-chip">
+            <span className={`status-dot ${isOnline ? "" : "offline"}`} />
+            {isOnline ? "Online" : "Offline"} · Queue {queuedCount}
+          </span>
+
+          <button type="button" className="btn" onClick={handleSaveDraft}>
+            Save Draft
+          </button>
+
+          <div className="lang-group" aria-label="Interface language">
+            {(["en", "hi", "mr"] as LocaleCode[]).map((code) => (
+              <button
+                key={code}
+                type="button"
+                className={`lang-btn ${locale === code ? "active" : ""}`}
+                onClick={() => setLocale(code)}
+              >
+                {code.toUpperCase()}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 
-      <p style={{ fontSize: 12, background: "#f4f6f8", padding: 10, borderRadius: 6 }}>
-        {t.disclaimer}
-      </p>
+      <p className="disclaimer-strip no-print">{t.disclaimer}</p>
 
-      <nav style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
-        <button type="button" onClick={() => setStep("upload")}>1. Upload</button>
-        <button type="button" onClick={() => setStep("confirm")}>2. Confirm</button>
-        <button type="button" onClick={() => setStep("result")}>3. Result</button>
-        <button type="button" onClick={() => setStep("letter")}>4. Letter</button>
+      <nav className="stepper-nav no-print" aria-label="Claim workflow steps">
+        {(
+          [
+            { key: "upload", num: "1", label: "Upload Evidence" },
+            { key: "confirm", num: "2", label: "Confirm Facts" },
+            { key: "result", num: "3", label: "TAT Result" },
+            { key: "letter", num: "4", label: "Complaint Letter" }
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            className={`step-tab ${step === item.key ? "active" : ""}`}
+            onClick={() => setStep(item.key)}
+          >
+            <span className="step-num">{item.num}</span>
+            <span>{item.label}</span>
+          </button>
+        ))}
       </nav>
 
       {statusMessage && (
-        <p role="status" style={{ padding: 10, background: "#eef6ff", borderRadius: 6 }}>
+        <div role="status" className={`notice-banner no-print ${statusTone === "warn" ? "warn" : ""}`}>
           {statusMessage}
-        </p>
+        </div>
       )}
 
-      {step === "upload" && (
-        <section>
-          <h2>Failed Payment Evidence (UPI / IMPS / Merchant / ATM / Card)</h2>
-          <p>Screenshots are processed in memory only and never logged or stored server-side.</p>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handleFileChange}
-          />
-          {extracting && <p>Extracting fields...</p>}
-          <div style={{ marginTop: 12 }}>
-            <button type="button" onClick={() => setStep("confirm")}>
-              Skip Screenshot &amp; Enter Manually
-            </button>
-          </div>
-        </section>
+      {step === "home" && (
+        <LandingView
+          onStartClaim={() => setStep("upload")}
+          onJumpConfirm={() => setStep("confirm")}
+        />
       )}
 
-      {step === "confirm" && (
-        <section style={{ display: "grid", gap: 10 }}>
-          <h2>Confirm Transaction &amp; Reversal Facts</h2>
-          <label>
-            Channel:
-            <select
-              value={claim.type ?? "UPI_P2P"}
-              onChange={(e) => setClaim({ ...claim, type: e.target.value as TxnType })}
-            >
-              <option value="UPI_P2P">UPI_P2P (T+1)</option>
-              <option value="IMPS">IMPS (T+1)</option>
-              <option value="UPI_MERCHANT">UPI_MERCHANT (T+5)</option>
-              <option value="ATM">ATM (T+5)</option>
-              <option value="CARD">CARD (T+5)</option>
-            </select>
-            {confidenceMap.type !== undefined && <span> (conf: {confidenceMap.type})</span>}
-          </label>
-
-          <label>
-            Transaction Date (T):
-            <input
-              type="date"
-              value={claim.date ?? ""}
-              onChange={(e) => setClaim({ ...claim, date: e.target.value })}
-            />
-            {confidenceMap.date !== undefined && <span> (conf: {confidenceMap.date})</span>}
-          </label>
-
-          <label>
-            Amount (INR):
-            <input
-              type="number"
-              value={claim.amount ?? ""}
-              onChange={(e) => setClaim({ ...claim, amount: Number(e.target.value) })}
-            />
-          </label>
-
-          <label>
-            Txn ID / UTR:
-            <input
-              type="text"
-              value={claim.txnId ?? ""}
-              onChange={(e) => setClaim({ ...claim, txnId: e.target.value })}
-            />
-          </label>
-
-          <label>
-            <input
-              type="checkbox"
-              checked={Boolean(claim.senderDebited)}
-              onChange={(e) => setClaim({ ...claim, senderDebited: e.target.checked })}
-            />
-            Sender account debited
-          </label>
-
-          <label>
-            <input
-              type="checkbox"
-              checked={Boolean(claim.beneficiaryCredited)}
-              onChange={(e) => setClaim({ ...claim, beneficiaryCredited: e.target.checked })}
-            />
-            Beneficiary / merchant already credited
-          </label>
-
-          <label>
-            <input
-              type="checkbox"
-              checked={Boolean(claim.unauthorizedFraud)}
-              onChange={(e) => setClaim({ ...claim, unauthorizedFraud: e.target.checked })}
-            />
-            Unauthorized / fraud transaction (outside TAT circular)
-          </label>
-
-          <fieldset>
-            <legend>{t.askReversal}</legend>
-            {(["yes", "no", "unsure"] as ReversalAnswer[]).map((ans) => (
-              <label key={ans} style={{ marginRight: 12 }}>
-                <input
-                  type="radio"
-                  name="reversed"
-                  checked={claim.reversed === ans}
-                  onChange={() => setClaim({ ...claim, reversed: ans })}
-                />
-                {ans === "yes" ? t.reversedYes : ans === "no" ? t.reversedNo : t.reversedUnsure}
-              </label>
-            ))}
-            {claim.reversed === "yes" && (
-              <div style={{ marginTop: 8 }}>
-                <label>
-                  Reversal Date (R):
-                  <input
-                    type="date"
-                    value={claim.reversalDate ?? ""}
-                    onChange={(e) => setClaim({ ...claim, reversalDate: e.target.value })}
-                  />
-                </label>
-              </div>
-            )}
-          </fieldset>
-
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" onClick={handleSaveDraft}>Save Draft to Ledger</button>
-            <button type="button" onClick={() => setStep("result")}>Evaluate TAT Claim</button>
-          </div>
-        </section>
+      {(step === "upload" || step === "confirm") && (
+        <ClaimWorkspace
+          mode={step}
+          claim={claim}
+          t={t}
+          previewUrl={previewUrl}
+          extracting={extracting}
+          confidenceMap={confidenceMap}
+          extractedFields={extractedFields}
+          fileInputRef={fileInputRef}
+          onFileChange={handleFileChange}
+          onSkipToConfirm={() => setStep("confirm")}
+          onChangeClaim={(next) => setClaim(next)}
+          onSaveDraft={handleSaveDraft}
+          onEvaluate={() => setStep("result")}
+        />
       )}
 
       {step === "result" && (
-        <section>
-          <h2>TAT Evaluation Result</h2>
-          <p><strong>Status:</strong> {evaluation.status}</p>
-          <p><strong>Circular:</strong> {evaluation.circular}</p>
-          <p><strong>TAT Deadline:</strong> {evaluation.deadline ?? "N/A"}</p>
-          <p><strong>Days Late:</strong> {evaluation.lateDays}</p>
-          <p><strong>Statutory Compensation (₹100/day):</strong> ₹{evaluation.compensationInr}</p>
-          {evaluation.missingFields.length > 0 && (
-            <p><strong>Missing / Unconfirmed Fields:</strong> {evaluation.missingFields.join(", ")}</p>
-          )}
-          <ul>
-            {evaluation.assumptions.map((a) => (
-              <li key={a}>{a}</li>
-            ))}
-          </ul>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" onClick={speakSummary}>Read Aloud ({SPEECH_LANG[locale]})</button>
-            <button type="button" onClick={() => setStep("letter")}>Generate Complaint Letter</button>
-          </div>
-        </section>
+        <VerificationResults
+          claim={claim}
+          evaluation={evaluation}
+          locale={locale}
+          extractedFields={extractedFields}
+          speechLang={SPEECH_LANG[locale]}
+          onEditDetails={() => setStep("confirm")}
+          onSpeak={speakSummary}
+          onBuildLetter={() => setStep("letter")}
+        />
       )}
 
       {step === "letter" && (
-        <section>
-          <h2>Complaint Packet</h2>
-          <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-            <button type="button" onClick={() => setLevel("L1_NODAL")}>
-              Level 1: Bank Nodal Officer
-            </button>
-            <button type="button" onClick={() => setLevel("L2_OMBUDSMAN")}>
-              Level 2: RBI Ombudsman (cms.rbi.org.in)
-            </button>
-          </div>
-          <p><strong>Subject:</strong> {letter.subject}</p>
-          <pre style={{ whiteSpace: "pre-wrap", background: "#f8fafc", padding: 12, borderRadius: 6 }}>
-            {letter.body}
-          </pre>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" onClick={() => window.print()}>Print / Save as PDF</button>
-            <a href={whatsappUrl} target="_blank" rel="noreferrer">Share via WhatsApp</a>
-            <a href={mailtoUrl}>Open Email Client</a>
-          </div>
-        </section>
+        <ComplaintCenter
+          locale={locale}
+          level={level}
+          subject={letter.subject}
+          body={letter.body}
+          onChangeLocale={setLocale}
+          onChangeLevel={setLevel}
+          onEditLetterDetails={() => setStep("confirm")}
+          onDownloadPdf={handleDownloadPdf}
+          onCopyLetter={handleCopyLetter}
+          onSaveDraft={handleSaveDraft}
+          mailtoUrl={mailtoUrl}
+        />
       )}
 
-      <hr style={{ margin: "24px 0" }} />
-
-      <section>
-        <h3>Claim Evidence Ledger ({Object.keys(drafts).length} saved drafts)</h3>
-        {Object.keys(drafts).length === 0 ? (
-          <p>No saved drafts yet.</p>
-        ) : (
-          <ul>
-            {Object.entries(drafts).map(([id, d]) => (
-              <li key={id}>
-                <strong>{id}</strong> — {d.type} · ₹{d.amount ?? 0} · {d.date ?? "no date"} · reversed: {d.reversed}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </main>
+      <EvidenceAndHistory
+        claim={claim}
+        circular={evaluation.circular}
+        extractedFields={extractedFields}
+        savedAtMap={savedAtMap}
+        drafts={drafts}
+        onEditDraft={handleEditDraft}
+        onOpenLetterForDraft={handleOpenLetterForDraft}
+      />
+    </div>
   );
 }
 
 export default App;
+

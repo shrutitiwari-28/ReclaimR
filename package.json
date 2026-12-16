@@ -18,14 +18,14 @@
         "@types/node": "^26.6.12",
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
-        "@vitejs/devtools": "^0.9.2",
-        "@vitejs/devtools-rolldown": "^0.9.2",
-        "@vitejs/devtools-vite": "^0.9.2",
         "@vitejs/plugin-react": "^4.4.1",
         "oxlint": "^1.97.0",
         "typescript": "~7.0.2",
         "vite": "^6.3.5",
         "vite-plugin-pwa": "^0.21.2",
         "vitest": "^3.2.7"
+    },
+    "overrides": {
+        "rollup": "npm:@rollup/wasm-node@4.71.1"
     }
 }
