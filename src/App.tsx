@@ -24,6 +24,7 @@ import { ClaimWorkspace } from "./components/ClaimWorkspace.tsx";
 import { VerificationResults } from "./components/VerificationResults.tsx";
 import { ComplaintCenter } from "./components/ComplaintCenter.tsx";
 import { EvidenceAndHistory } from "./components/EvidenceAndHistory.tsx";
+import { ResolutionInsightsPanel } from "./components/ResolutionInsightsPanel.tsx";
 
 const LOCALES: Record<LocaleCode, Record<string, string>> = { en, hi, mr };
 
@@ -320,16 +321,23 @@ export function App() {
       )}
 
       {step === "result" && (
-        <VerificationResults
-          claim={claim}
-          evaluation={evaluation}
-          locale={locale}
-          extractedFields={extractedFields}
-          speechLang={SPEECH_LANG[locale]}
-          onEditDetails={() => setStep("confirm")}
-          onSpeak={speakSummary}
-          onBuildLetter={() => setStep("letter")}
-        />
+        <>
+          <VerificationResults
+            claim={claim}
+            evaluation={evaluation}
+            locale={locale}
+            extractedFields={extractedFields}
+            speechLang={SPEECH_LANG[locale]}
+            onEditDetails={() => setStep("confirm")}
+            onSpeak={speakSummary}
+            onBuildLetter={() => setStep("letter")}
+          />
+          <ResolutionInsightsPanel
+            claim={claim}
+            evaluation={evaluation}
+            t={t}
+          />
+        </>
       )}
 
       {step === "letter" && (

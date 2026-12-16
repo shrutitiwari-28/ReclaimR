@@ -61,5 +61,18 @@
   "vrDrawerOpenLink": "अधिकृत RBI अधिसूचना उघडा",
   "vrEditDetails": "तपशील संपादित करा",
   "vrReadAloudPrefix": "मोठ्याने वाचा",
-  "vrGenerateLetter": "तक्रार अर्ज तयार करा"
+  "vrGenerateLetter": "तक्रार अर्ज तयार करा",
+  "riEyebrow": "वास्तविक निराकरण विश्लेषण",
+  "riTitle": "बेंचमार्क, सुसंगतता तपासणी आणि प्रभावी पुरावे",
+  "riConsistencyHeading": "नोंद सुसंगतता तपासणी",
+  "riConsistencyPass": "तारीख, रक्कम किंवा स्थितीमध्ये कोणतीही विसंगती आढळली नाही.",
+  "riBenchmarksHeading": "समान प्रकरणांचा निराकरण कालावधी",
+  "riExcusesHeading": "बँकेची नेहमीची कारणे आणि प्रतिउत्तर पुरावे",
+  "riProofHeading": "सुरुवातीलाच जोडण्यासाठी प्रभावी पुरावे",
+  "riEscalationHeading": "एस्केलेशन टप्प्यानुसार यश दर",
+  "riContributeHeading": "निनावी (Anonymised) निकाल योगदान (पर्यायी)",
+  "riContributeOptIn": "मी कोणतीही वैयक्तिक माहिती (PII) नसलेली ही निनावी नोंद स्थानिक बेंचमार्कमध्ये जोडण्यास संमती देतो/देते",
+  "riContributeBtn": "निनावी निकाल योगदान करा",
+  "riExportJsonBtn": "निनावी JSON निर्यात करा",
+  "riContributedSuccess": "निनावी निकाल स्थानिक पातळीवर जतन केला गेला आहे."
 }

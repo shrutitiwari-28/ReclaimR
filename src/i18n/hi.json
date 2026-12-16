@@ -61,5 +61,18 @@
   "vrDrawerOpenLink": "आधिकारिक RBI अधिसूचना खोलें",
   "vrEditDetails": "विवरण संपादित करें",
   "vrReadAloudPrefix": "जोर से पढ़ें",
-  "vrGenerateLetter": "शिकायत पत्र तैयार करें"
+  "vrGenerateLetter": "शिकायत पत्र तैयार करें",
+  "riEyebrow": "वास्तविक समाधान विश्लेषण",
+  "riTitle": "बेंचमार्क, संगति जांच और प्रभावी प्रमाण",
+  "riConsistencyHeading": "रिकॉर्ड संगति जांच (Consistency Check)",
+  "riConsistencyPass": "तिथि, राशि या स्थिति में कोई विसंगति नहीं मिली।",
+  "riBenchmarksHeading": "समान मामलों की समाधान समय-सीमा",
+  "riExcusesHeading": "बैंक के सामान्य बहाने और प्रभावी जवाब",
+  "riProofHeading": "शुरुआत में संलग्न करने योग्य प्रमुख प्रमाण",
+  "riEscalationHeading": "एस्केलेशन स्तर के अनुसार सफलता दर",
+  "riContributeHeading": "अनाम (Anonymised) परिणाम योगदान (वैकल्पिक)",
+  "riContributeOptIn": "मैं बिना किसी व्यक्तिगत पहचान (PII) के इस अनाम रिकॉर्ड को स्थानीय बेंचमार्क में जोड़ने की सहमति देता/देती हूँ",
+  "riContributeBtn": "अनाम परिणाम योगदान करें",
+  "riExportJsonBtn": "अनाम JSON निर्यात करें",
+  "riContributedSuccess": "अनाम परिणाम स्थानीय रूप से सहेजा गया और बेंचमार्क में शामिल किया गया।"
 }

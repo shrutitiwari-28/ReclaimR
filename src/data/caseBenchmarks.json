@@ -1,0 +1,202 @@
+{
+  "version": "2026.1-baseline",
+  "datasetLabel": "Baseline Reference Benchmarks (Illustrative Public-Pattern Aggregates)",
+  "disclaimer": "Baseline reference statistics compiled from typical Indian retail payment dispute patterns and RBI TAT circular timelines. Not live bank-specific SLA guarantees.",
+  "channels": {
+    "UPI_P2P": {
+      "label": "UPI Person-to-Person",
+      "tatDays": 1,
+      "standardChannelLimitInr": 100000,
+      "sampleBaselineCases": 420,
+      "autoReversalDays": { "median": 1, "p90": 3 },
+      "postComplaintResolutionDays": { "median": 5, "p90": 14 },
+      "escalationSuccessRatesPct": {
+        "customerCare": 46,
+        "principalNodalOfficer": 78,
+        "rbiOmbudsman": 92
+      },
+      "commonBankExcuses": [
+        {
+          "excuse": "Beneficiary credited per switch log",
+          "frequencyPct": 44,
+          "counterEvidence": "Attach beneficiary bank passbook/mini-statement for T to T+2 showing no credit and demand NPCI RRN settlement log."
+        },
+        {
+          "excuse": "Internal reconciliation takes 5–7 working days",
+          "frequencyPct": 31,
+          "counterEvidence": "Cite RBI Circular DPSS.CO.PD.No.629/02.01.014/2019-20 mandating T+1 calendar-day reversal regardless of internal bank SLA."
+        },
+        {
+          "excuse": "Contact receiver's bank directly",
+          "frequencyPct": 25,
+          "counterEvidence": "Point out that the remitter bank/PSP must raise the NPCI UDIR dispute and auto-reverse within T+1."
+        }
+      ],
+      "upfrontHighLeverageProof": [
+        "12-digit UPI RRN / UTR reference and debit SMS timestamp",
+        "Bank account statement extract showing debit without reversal",
+        "Beneficiary mini-statement or non-receipt confirmation (when bank claims credit)"
+      ]
+    },
+    "UPI_MERCHANT": {
+      "label": "UPI Merchant Payment",
+      "tatDays": 5,
+      "standardChannelLimitInr": 100000,
+      "sampleBaselineCases": 310,
+      "autoReversalDays": { "median": 3, "p90": 7 },
+      "postComplaintResolutionDays": { "median": 8, "p90": 21 },
+      "escalationSuccessRatesPct": {
+        "customerCare": 41,
+        "principalNodalOfficer": 74,
+        "rbiOmbudsman": 90
+      },
+      "commonBankExcuses": [
+        {
+          "excuse": "Merchant settlement pending — contact merchant",
+          "frequencyPct": 48,
+          "counterEvidence": "Attach merchant order-failed/cancelled screenshot and demand acquirer settlement UTR or T+5 auto-reversal."
+        },
+        {
+          "excuse": "Customer timeout / payment marked successful at PSP",
+          "frequencyPct": 29,
+          "counterEvidence": "Provide merchant confirmation email/invoice showing order was not fulfilled and cite T+5 calendar-day rule."
+        },
+        {
+          "excuse": "Principal refunded — no compensation applicable",
+          "frequencyPct": 23,
+          "counterEvidence": "Highlight reversal date vs. T+5 deadline; ₹100/day penalty remains payable for every late calendar day."
+        }
+      ],
+      "upfrontHighLeverageProof": [
+        "Merchant order failure / cancellation screenshot showing no confirmation",
+        "UPI RRN / UTR and bank debit alert",
+        "Merchant support chat/email confirming non-receipt of settlement"
+      ]
+    },
+    "IMPS": {
+      "label": "IMPS Transfer",
+      "tatDays": 1,
+      "standardChannelLimitInr": 500000,
+      "sampleBaselineCases": 195,
+      "autoReversalDays": { "median": 1, "p90": 4 },
+      "postComplaintResolutionDays": { "median": 6, "p90": 16 },
+      "escalationSuccessRatesPct": {
+        "customerCare": 49,
+        "principalNodalOfficer": 81,
+        "rbiOmbudsman": 94
+      },
+      "commonBankExcuses": [
+        {
+          "excuse": "Deemed approved at NPCI switch",
+          "frequencyPct": 42,
+          "counterEvidence": "Demand formal NPCI IMPS settlement confirmation and beneficiary bank credit timestamp."
+        },
+        {
+          "excuse": "Waiting for beneficiary bank reconciliation",
+          "frequencyPct": 36,
+          "counterEvidence": "Cite T+1 calendar-day auto-reversal mandate; inter-bank reconciliation delays do not pause ₹100/day compensation."
+        },
+        {
+          "excuse": "Incorrect beneficiary account details alleged",
+          "frequencyPct": 22,
+          "counterEvidence": "Attach beneficiary IFSC/account verification screenshot showing failed credit return."
+        }
+      ],
+      "upfrontHighLeverageProof": [
+        "IMPS 12-digit RRN and netbanking/mobile banking failure screen",
+        "Account debit statement showing T date and unreversed status",
+        "Beneficiary bank non-credit confirmation"
+      ]
+    },
+    "ATM": {
+      "label": "ATM / Micro-ATM Cash Not Dispensed",
+      "tatDays": 5,
+      "standardChannelLimitInr": 100000,
+      "sampleBaselineCases": 265,
+      "autoReversalDays": { "median": 4, "p90": 8 },
+      "postComplaintResolutionDays": { "median": 10, "p90": 26 },
+      "escalationSuccessRatesPct": {
+        "customerCare": 38,
+        "principalNodalOfficer": 72,
+        "rbiOmbudsman": 91
+      },
+      "commonBankExcuses": [
+        {
+          "excuse": "Transaction successful as per EJ log — no excess cash",
+          "frequencyPct": 52,
+          "counterEvidence": "Demand full unredacted ATM Electronic Journal (EJ) log, switch log, cash tally sheet, and CCTV preservation."
+        },
+        {
+          "excuse": "Off-us ATM (other bank's machine) — awaiting acquirer response",
+          "frequencyPct": 33,
+          "counterEvidence": "Card-issuing bank remains responsible for T+5 reversal and ₹100/day penalty under RBI TAT circular."
+        },
+        {
+          "excuse": "Customer did not collect cash in time",
+          "frequencyPct": 15,
+          "counterEvidence": "Request ATM purge-bin / retract-bin tally report and timestamped CCTV review."
+        }
+      ],
+      "upfrontHighLeverageProof": [
+        "ATM slip (or SMS debit alert with ATM ID, location, and timestamp)",
+        "Written request to preserve ATM CCTV footage and furnish EJ + cash tally logs",
+        "Bank statement confirming no auto-reversal by T+5"
+      ]
+    },
+    "CARD": {
+      "label": "Card PoS / E-Commerce",
+      "tatDays": 5,
+      "standardChannelLimitInr": 500000,
+      "sampleBaselineCases": 180,
+      "autoReversalDays": { "median": 4, "p90": 9 },
+      "postComplaintResolutionDays": { "median": 11, "p90": 28 },
+      "escalationSuccessRatesPct": {
+        "customerCare": 39,
+        "principalNodalOfficer": 75,
+        "rbiOmbudsman": 89
+      },
+      "commonBankExcuses": [
+        {
+          "excuse": "Merchant captured payment — raise chargeback",
+          "frequencyPct": 46,
+          "counterEvidence": "Submit merchant non-confirmation / failed checkout proof and demand T+5 auto-reversal or network chargeback ARN."
+        },
+        {
+          "excuse": "Card network settlement cycle takes 15 working days",
+          "frequencyPct": 34,
+          "counterEvidence": "Cite RBI T+5 calendar-day TAT for failed card PoS/e-commerce transactions without merchant confirmation."
+        },
+        {
+          "excuse": "Pre-authorisation hold will drop automatically",
+          "frequencyPct": 20,
+          "counterEvidence": "Attach statement showing posted debit (not temporary hold) past T+5."
+        }
+      ],
+      "upfrontHighLeverageProof": [
+        "Card statement / SMS alert showing posted debit and merchant name",
+        "Failed PoS charge slip or e-commerce payment-failed screen",
+        "Acquirer Reference Number (ARN) or chargeback docket request"
+      ]
+    }
+  },
+  "bankCategories": {
+    "PUBLIC_SECTOR": {
+      "label": "Public Sector Bank (PSU)",
+      "bankKeywords": ["sbi", "state bank", "pnb", "punjab national", "bob", "bank of baroda", "canara", "union bank", "indian bank", "boi", "bank of india", "central bank", "uco", "iob"],
+      "typicalResolutionDays": { "median": 9, "p90": 24 },
+      "nodalEscalationLiftNote": "Escalating from branch/helpline to the Principal Nodal Officer (PNO) with an explicit DPSS.CO.PD.No.629 citation typically cuts resolution time by ~45%."
+    },
+    "PRIVATE_SECTOR": {
+      "label": "Private Sector Bank",
+      "bankKeywords": ["hdfc", "icici", "axis", "kotak", "indusind", "yes bank", "idfc", "federal", "rbl", "bandhan", "south indian", "karur"],
+      "typicalResolutionDays": { "median": 6, "p90": 17 },
+      "nodalEscalationLiftNote": "Private banks frequently auto-close L1 tickets with template replies; demanding the NPCI RRN/switch log at Nodal level materially increases reversal & compensation approval."
+    },
+    "PAYMENTS_BANK_UPI_APP": {
+      "label": "Payments Bank / UPI TPAP",
+      "bankKeywords": ["paytm", "airtel", "jio", "fino", "india post", "ippb", "phonepe", "gpay", "google pay", "amazon pay", "cred", "slice"],
+      "typicalResolutionDays": { "median": 5, "p90": 15 },
+      "nodalEscalationLiftNote": "UPI apps often redirect users to the underlying sponsor/remitter bank; copy both the TPAP grievance officer and the remitter bank Nodal Officer."
+    }
+  }
+}

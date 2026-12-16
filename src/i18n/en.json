@@ -61,5 +61,18 @@
   "vrDrawerOpenLink": "Open Official RBI Notification",
   "vrEditDetails": "Edit Details",
   "vrReadAloudPrefix": "Read Aloud",
-  "vrGenerateLetter": "Generate Complaint Letter"
+  "vrGenerateLetter": "Generate Complaint Letter",
+  "riEyebrow": "Real-World Resolution Intelligence",
+  "riTitle": "Benchmarks, Consistency Check & Preemptive Proof",
+  "riConsistencyHeading": "Record Consistency Check",
+  "riConsistencyPass": "No date, amount, or status inconsistencies detected.",
+  "riBenchmarksHeading": "Similar Cases & Resolution Timelines",
+  "riExcusesHeading": "Common Bank Pushback & Counter-Evidence",
+  "riProofHeading": "Highest-Leverage Proof to Attach Upfront",
+  "riEscalationHeading": "Historical Escalation Success Rates",
+  "riContributeHeading": "Opt-In Anonymised Outcome Contribution",
+  "riContributeOptIn": "I opt in to contribute this scrubbed, PII-free outcome record to improve local benchmarks",
+  "riContributeBtn": "Contribute Anonymised Outcome",
+  "riExportJsonBtn": "Export Anonymised JSON",
+  "riContributedSuccess": "Anonymised outcome saved locally and added to your benchmark pool."
 }
