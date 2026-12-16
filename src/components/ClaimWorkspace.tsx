@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import type { ClaimInput, ReversalAnswer, TxnType } from "../engine/ruleEngine.ts";
 import type {
   EvidenceCompletenessChecklist,
@@ -210,8 +210,8 @@ export function ClaimWorkspace({
         <label className="field-label">
           <span>
             Bank / PSP Name{" "}
-            <span className={`badge-tag ${extractedFields.bank ? "" : "badge-confirmed"}`}>
-              {extractedFields.bank ? "Extracted" : "Confirmed"}
+            <span className="badge-tag">
+              {extractedFields.bank ? "AI extracted - review" : "Not confirmed"}
             </span>
           </span>
           <input
@@ -225,8 +225,8 @@ export function ClaimWorkspace({
         <label className="field-label">
           <span>
             Payment Channel{" "}
-            <span className={`badge-tag ${extractedFields.type ? "" : "badge-confirmed"}`}>
-              {extractedFields.type ? "Extracted" : "Confirmed"}
+            <span className="badge-tag">
+              {extractedFields.type ? "AI extracted - review" : "Not confirmed"}
               {confidenceMap.type !== undefined ? ` · ${Math.round(confidenceMap.type * 100)}%` : ""}
             </span>
           </span>
@@ -246,8 +246,8 @@ export function ClaimWorkspace({
         <label className="field-label">
           <span>
             Transaction Date (T){" "}
-            <span className={`badge-tag ${extractedFields.date ? "" : "badge-confirmed"}`}>
-              {extractedFields.date ? "Extracted" : "Confirmed"}
+            <span className="badge-tag">
+              {extractedFields.date ? "AI extracted - review" : "Not confirmed"}
               {confidenceMap.date !== undefined ? ` · ${Math.round(confidenceMap.date * 100)}%` : ""}
             </span>
           </span>
@@ -262,8 +262,8 @@ export function ClaimWorkspace({
         <label className="field-label">
           <span>
             Transaction Amount (INR){" "}
-            <span className={`badge-tag ${extractedFields.amount ? "" : "badge-confirmed"}`}>
-              {extractedFields.amount ? "Extracted" : "Confirmed"}
+            <span className="badge-tag">
+              {extractedFields.amount ? "AI extracted - review" : "Not confirmed"}
             </span>
           </span>
           <input
@@ -278,8 +278,8 @@ export function ClaimWorkspace({
         <label className="field-label" style={{ gridColumn: "1 / -1" }}>
           <span>
             Transaction ID / UTR{" "}
-            <span className={`badge-tag ${extractedFields.txnId ? "" : "badge-confirmed"}`}>
-              {extractedFields.txnId ? "Extracted" : "Confirmed"}
+            <span className="badge-tag">
+              {extractedFields.txnId ? "AI extracted - review" : "Not confirmed"}
             </span>
           </span>
           <input

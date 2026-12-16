@@ -85,7 +85,7 @@ export function App() {
     reversed: "no",
     reversalDate: "",
     compensationCredited: false,
-    asOfDate: "2026-12-16"
+    asOfDate: (() => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; })()
   });
 
   const t = LOCALES[locale];
@@ -383,13 +383,13 @@ export function App() {
   }
 
   function handleEditDraft(id: string, draftClaim: ClaimInput) {
-    setClaim({ ...draftClaim });
+    setClaim({ ...draftClaim, asOfDate: (() => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; })() });
     setStep("confirm");
     setNotice(`Loaded "${id}" for editing.`);
   }
 
   function handleOpenLetterForDraft(id: string, draftClaim: ClaimInput) {
-    setClaim({ ...draftClaim });
+    setClaim({ ...draftClaim, asOfDate: (() => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; })() });
     setStep("letter");
     setNotice(`Prepared complaint letter for "${id}".`);
   }

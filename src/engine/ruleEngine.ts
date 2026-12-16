@@ -1,4 +1,4 @@
-﻿import type { IncidentSubtypeCode, PaymentChannelCode } from "../regulatory/schemas/regulatoryTypes.ts";
+import type { IncidentSubtypeCode, PaymentChannelCode } from "../regulatory/schemas/regulatoryTypes.ts";
 import { evaluateAuditableClaim } from "../regulatory/services/regulatoryExplanationService.ts";
 
 export type TxnType = "UPI_P2P" | "IMPS" | "UPI_MERCHANT" | "ATM" | "CARD";
@@ -34,6 +34,7 @@ export type ClaimStatus =
 export interface ClaimEvaluation {
   status: ClaimStatus;
   outcome: ReturnType<typeof evaluateAuditableClaim>["outcome"];
+  verificationStatus: ReturnType<typeof evaluateAuditableClaim>["verificationStatus"];
   ruleId: string | null;
   sourceUrl: string;
   eligibleRecipient: ReturnType<typeof evaluateAuditableClaim>["eligibleRecipient"];
@@ -111,6 +112,7 @@ export function evaluateClaim(input: ClaimInput): ClaimEvaluation {
   return {
     status: resolvedStatus,
     outcome: audit.outcome,
+    verificationStatus: audit.verificationStatus,
     ruleId: audit.ruleId,
     sourceUrl: audit.sourceUrl,
     eligibleRecipient: audit.eligibleRecipient,

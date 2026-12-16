@@ -1,4 +1,4 @@
-﻿const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface TatCalculationInput {
@@ -36,6 +36,12 @@ export function parseUtcCalendarDate(isoDate: string): Date | null {
 
 export function formatUtcCalendarDate(date: Date): string {
   return date.toISOString().slice(0, 10);
+}
+function formatLocalCalendarDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 export function addCalendarDays(isoDate: string, days: number): string | null {
@@ -110,7 +116,7 @@ export function calculateTatTimeline(input: TatCalculationInput): TatCalculation
     }
     endDateIso = input.reversalDate;
   } else {
-    const todayIso = input.asOfDate || formatUtcCalendarDate(new Date());
+    const todayIso = input.asOfDate || formatLocalCalendarDate(new Date());
     if (!parseUtcCalendarDate(todayIso)) {
       return {
         isValid: false,

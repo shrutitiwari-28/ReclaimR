@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import rulesData from "../data/rules.json" with { type: "json" };
 import en from "../i18n/en.json" with { type: "json" };
 import hi from "../i18n/hi.json" with { type: "json" };
@@ -48,6 +48,7 @@ export function VerificationResults({
 }: VerificationResultsProps) {
   const [showRuleBasis, setShowRuleBasis] = useState(false);
   const copy = LOCALES[locale] ?? en;
+  const ruleVerificationLabel = evaluation.verificationStatus === "VERIFIED" ? "Rule source verified" : evaluation.verificationStatus === "PARTIALLY_VERIFIED" ? "Partially verified - review required" : "Unverified - manual review";
 
   const isUncertainOrBlocked =
     evaluation.outcome !== "POTENTIALLY_COVERED_FAILED_TXN" ||
@@ -170,7 +171,7 @@ export function VerificationResults({
             {evaluation.tatDays !== null
               ? `T+${evaluation.tatDays} ${copy.vrCalendarDaySuffix}`
               : copy.vrNotApplicable}{" "}
-            · <span className="badge-tag badge-confirmed">{copy.verifiedRule}</span>
+            · <span className="badge-tag">{ruleVerificationLabel}</span>
           </div>
         </div>
 
@@ -199,7 +200,7 @@ export function VerificationResults({
           <strong style={{ fontSize: 13 }}>{copy.vrRuleChecked}: </strong>
           <span style={{ fontSize: 13, color: "var(--ink-muted)" }}>
             {evaluation.explanation.ruleChecked}{" "}
-            <span className="badge-tag badge-confirmed">{copy.verifiedRule}</span>
+            <span className="badge-tag">{ruleVerificationLabel}</span>
           </span>
         </div>
 
